@@ -81,8 +81,7 @@ void main() {
     model.dispose();
   });
 
-  test('en attente : cercle ; pendant le telechargement : pourcentage',
-      () async {
+  test('en attente : cercle ; ensuite pourcentage sur la ligne', () async {
     final model = open();
     await pumpEventQueue();
     final wait = ManualWait();
@@ -91,17 +90,14 @@ void main() {
     await pumpEventQueue();
     expect(model.downloadStateOf(2)!.progress, isNull);
 
-    wait.report(const DownloadJobStatus(state: DownloadJobState.queued));
+    wait.report(const DownloadJobStatus(
+        state: DownloadJobState.queued, stage: 'queued'));
     expect(model.downloadStateOf(2)!.progress, isNull);
 
     wait.report(const DownloadJobStatus(
-        state: DownloadJobState.running, progress: 0.42));
+        state: DownloadJobState.running, stage: 'tagging'));
     expect(model.downloadStateOf(2), DownloadUiState.downloading);
-    expect(model.downloadStateOf(2)!.progress, 0.42);
-
-    // Rangement sur le NAS : plus de pourcentage, on revient au cercle.
-    wait.report(const DownloadJobStatus(state: DownloadJobState.running));
-    expect(model.downloadStateOf(2)!.progress, isNull);
+    expect(model.downloadStateOf(2)!.progress, 0.85);
 
     wait.finish(DownloadJobState.done);
     await done;

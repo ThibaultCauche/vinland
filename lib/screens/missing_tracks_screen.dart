@@ -77,9 +77,9 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
       }
 
       if (!mounted) return;
+      final estimator = DownloadProgressEstimator();
       final status = await worker.waitForCompletion(jobId, onStatus: (s) {
-        final progress =
-            s.state == DownloadJobState.running ? s.progress : null;
+        final progress = estimator.update(s);
         if (mounted && _downloading[entry] != progress) {
           setState(() => _downloading[entry] = progress);
         }

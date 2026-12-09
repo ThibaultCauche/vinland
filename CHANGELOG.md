@@ -17,8 +17,9 @@ commit.
 
 ### Ajouté
 - Pourcentage de téléchargement sur la ligne du titre (le cercle qui
-  tourne reste pour les titres en attente), dès que le service de
-  téléchargement du NAS le fournit.
+  tourne reste pour les titres en attente). Il est estimé d'après l'étape
+  en cours (recherche, téléchargement, rangement), et le vrai pourcentage
+  le remplacera dès que le service du NAS l'enverra.
 
 ## [2.3.0] - 2026-11-02
 

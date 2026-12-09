@@ -90,12 +90,12 @@ abstract class ScreenModel extends ChangeNotifier {
     }
     if (_disposed) return false;
 
+    final estimator = DownloadProgressEstimator();
     final status = await wait(downloadWorker, jobId, onStatus: (status) {
       if (_disposed) return;
-      // En attente ou en recherche : cercle qui tourne. Pendant le
-      // telechargement, pourcentage si le worker le donne.
-      final progress =
-          status.state == DownloadJobState.running ? status.progress : null;
+      // En attente : cercle qui tourne. Ensuite, pourcentage (vrai si le
+      // worker le donne, sinon estime d'apres l'etape).
+      final progress = estimator.update(status);
       final current = _downloadStates[track.id];
       if (current?.progress == progress) return;
       _downloadStates[track.id] = DownloadUiState.progress(progress);

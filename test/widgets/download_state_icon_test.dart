@@ -64,4 +64,50 @@ void main() {
     expect(ring.value, 0.42);
     expect(find.text('42 %'), findsOneWidget);
   });
+
+  group('DownloadProgressEstimator', () {
+    late DateTime now;
+    late DownloadProgressEstimator estimator;
+    DownloadJobStatus running(String stage, {double? progress}) =>
+        DownloadJobStatus(
+            state: DownloadJobState.running, stage: stage, progress: progress);
+
+    setUp(() {
+      now = DateTime(2026, 12, 9, 18);
+      estimator = DownloadProgressEstimator(clock: () => now);
+    });
+
+    test('en attente : pas de pourcentage (cercle)', () {
+      expect(
+          estimator.update(const DownloadJobStatus(
+              state: DownloadJobState.queued, stage: 'queued')),
+          isNull);
+    });
+
+    test(
+        'avance par etapes et avec le temps, sans depasser 75 % avant '
+        'les tags', () {
+      expect(estimator.update(running('lidarr_searching_album')), 0.05);
+      final start = estimator.update(running('spotdl_downloading'))!;
+      expect(start, closeTo(0.2, 1e-9));
+      now = now.add(const Duration(seconds: 45));
+      final later = estimator.update(running('spotdl_downloading'))!;
+      expect(later, greaterThan(start));
+      now = now.add(const Duration(hours: 1));
+      expect(estimator.update(running('spotdl_downloading')),
+          lessThanOrEqualTo(0.75));
+      expect(estimator.update(running('tagging')), 0.85);
+      expect(estimator.update(running('scanning_library')), 0.93);
+    });
+
+    test('ne recule jamais', () {
+      expect(estimator.update(running('tagging')), 0.85);
+      expect(estimator.update(running('spotdl_downloading')), 0.85);
+    });
+
+    test('un vrai pourcentage du worker remplace l estimation', () {
+      expect(estimator.update(running('spotdl_downloading', progress: 1)),
+          closeTo(0.75, 1e-9));
+    });
+  });
 }

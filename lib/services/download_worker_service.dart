@@ -111,6 +111,72 @@ double? _parseProgress(Object? raw) {
   return (value / 100).clamp(0.0, 1.0);
 }
 
+/// Pourcentage affiche sur la ligne d'un titre en cours de telechargement.
+///
+/// Le worker actuel ne donne que l'etape (recherche, telechargement,
+/// rangement), pas de pourcentage : on l'estime par paliers, et pendant le
+/// telechargement YouTube (l'etape la plus longue) on avance doucement
+/// avec le temps ecoule. Des que le worker envoie un vrai "progress", il
+/// remplace l'estimation. Null = en attente : cercle qui tourne.
+///
+/// Un estimateur par telechargement : il retient quand l'etape en cours a
+/// commence.
+class DownloadProgressEstimator {
+  DownloadProgressEstimator({DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+  String? _stage;
+  DateTime? _stageStart;
+  double _last = 0;
+
+  /// Duree typique du telechargement YouTube d'un titre.
+  static const typicalDownload = Duration(seconds: 45);
+
+  double? update(DownloadJobStatus status) {
+    if (status.state != DownloadJobState.running) return null;
+    final stage = status.stage;
+    if (stage != _stage) {
+      _stage = stage;
+      _stageStart = _clock();
+    }
+    final real = status.progress;
+    final double estimate;
+    if (real != null) {
+      // Vrai pourcentage du telechargement : on le place dans la tranche
+      // 20-75 % quand il ne couvre que l'etape YouTube.
+      estimate = stage == 'spotdl_downloading' || stage == 'lidarr_downloading'
+          ? 0.2 + real * 0.55
+          : real;
+    } else {
+      switch (stage) {
+        case 'lidarr_searching_artist':
+        case 'lidarr_searching_album':
+        case 'lidarr_unavailable':
+          estimate = 0.05;
+        case 'lidarr_downloading':
+        case 'spotdl_downloading':
+          // Avance vite au debut puis ralentit, sans jamais depasser 75 %.
+          final elapsed = _clock().difference(_stageStart!).inMilliseconds /
+              typicalDownload.inMilliseconds;
+          estimate = 0.2 + 0.55 * (1 - 1 / (1 + 2 * elapsed));
+        case 'tagging':
+          estimate = 0.85;
+        case 'scanning_library':
+          estimate = 0.93;
+        case null:
+        case 'queued':
+          return null;
+        default:
+          estimate = 0.1;
+      }
+    }
+    // Jamais de retour en arriere a l'ecran.
+    if (estimate > _last) _last = estimate;
+    return _last;
+  }
+}
+
 /// Libelle affiche par download_progress_dialog.dart pour chaque valeur de
 /// "stage" renvoyee par le worker (voir server.py::_set_stage, lidarr.py et
 /// beets_tagger.py pour la liste faisant foi des stages possibles).
