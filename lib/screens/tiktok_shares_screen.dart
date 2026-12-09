@@ -226,6 +226,9 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
+/// Une video partagee, en une ligne compacte : miniature, musique, etat
+/// en couleur et boutons en icones (les textes longs sont dans les
+/// infobulles et dans le menu ⋮).
 class _ShareCard extends StatelessWidget {
   const _ShareCard({required this.share, required this.controller});
 
@@ -234,94 +237,36 @@ class _ShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showChoices =
+        share.status == TikTokShareStatus.toConfirm && share.candidate != null;
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
       decoration: BoxDecoration(
         color: _card,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Thumbnail(url: share.thumbnailUrl),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _MusicLine(share: share),
-                if (share.caption.isNotEmpty || share.author.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      [
-                        if (share.author.isNotEmpty) '@${share.author}',
-                        if (share.caption.isNotEmpty) share.caption,
-                      ].join(' · '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 12),
-                    ),
-                  ),
-                const SizedBox(height: 6),
-                _StatusLine(share: share),
-                if (share.message != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(share.message!,
-                        style: const TextStyle(
-                            color: Colors.white60, fontSize: 12)),
-                  ),
-                if (share.status == TikTokShareStatus.toConfirm &&
-                    share.candidate != null)
-                  _CandidateTile(candidate: share.candidate!),
-                if (share.status == TikTokShareStatus.toConfirm &&
-                    share.alternative != null) ...[
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text('Ou peut-être :',
-                        style: TextStyle(color: Colors.white54, fontSize: 12)),
-                  ),
-                  _CandidateTile(
-                    candidate: share.alternative!,
-                    onChoose: () => controller.swapCandidate(share.id),
-                  ),
-                ],
-                _Actions(share: share, controller: controller),
-              ],
-            ),
-          ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, color: Colors.white54),
-            color: const Color(0xFF1E1E1E),
-            onSelected: (value) {
-              switch (value) {
-                case 'open':
-                  launchUrl(Uri.parse(share.url),
-                      mode: LaunchMode.externalApplication);
-                case 'edit':
-                  _editMusic(context, controller, share);
-                case 'delete':
-                  controller.remove(share.id);
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                  value: 'open',
-                  child: Text('Voir la vidéo',
-                      style: TextStyle(color: Colors.white))),
-              PopupMenuItem(
-                  value: 'edit',
-                  child: Text('Corriger la musique',
-                      style: TextStyle(color: Colors.white))),
-              PopupMenuItem(
-                  value: 'delete',
-                  child: Text('Retirer de la liste',
-                      style: TextStyle(color: Colors.white))),
+          Row(
+            children: [
+              _Thumbnail(url: share.thumbnailUrl),
+              const SizedBox(width: 10),
+              Expanded(child: _Summary(share: share)),
+              _Actions(share: share, controller: controller),
+              _MoreMenu(share: share, controller: controller),
             ],
           ),
+          if (showChoices) ...[
+            const SizedBox(height: 6),
+            _CandidateTile(candidate: share.candidate!, selected: true),
+            if (share.alternative != null)
+              _CandidateTile(
+                candidate: share.alternative!,
+                onChoose: () => controller.swapCandidate(share.id),
+              ),
+          ],
         ],
       ),
     );
@@ -340,10 +285,10 @@ class _Thumbnail extends StatelessWidget {
       child: Center(child: Icon(Icons.music_video, color: Colors.white38)),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(6),
       child: SizedBox(
-        width: 60,
-        height: 80,
+        width: 42,
+        height: 56,
         child: url == null
             ? placeholder
             : Image.network(url!,
@@ -353,64 +298,39 @@ class _Thumbnail extends StatelessWidget {
   }
 }
 
-class _MusicLine extends StatelessWidget {
-  const _MusicLine({required this.share});
+/// Musique sur la premiere ligne, etat en couleur + createur sur la
+/// seconde.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.share});
 
   final TikTokShare share;
 
   @override
   Widget build(BuildContext context) {
-    final String text;
+    final String music;
     if (share.isOriginalSound) {
-      text = 'Son original';
+      music = 'Son original';
     } else if (share.musicTitle.isNotEmpty) {
-      text = share.musicArtist.isEmpty
+      music = share.musicArtist.isEmpty
           ? share.musicTitle
           : '${share.musicTitle} – ${share.musicArtist}';
     } else if (share.status == TikTokShareStatus.analyzing) {
-      text = 'Vidéo TikTok';
+      music = 'Vidéo TikTok';
     } else {
-      text = 'Musique inconnue';
+      music = 'Musique inconnue';
     }
-    return Row(
-      children: [
-        const Icon(Icons.music_note, color: _green, size: 16),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Text(text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold)),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.share});
-
-  final TikTokShare share;
-
-  @override
-  Widget build(BuildContext context) {
     final (IconData? icon, String label, Color color) = switch (share.status) {
-      TikTokShareStatus.analyzing => (
-          null,
-          'Recherche de la musique…',
-          Colors.white70
-        ),
-      TikTokShareStatus.liked => (Icons.favorite, 'Trouvée et likée', _green),
+      TikTokShareStatus.analyzing => (null, 'Recherche…', Colors.white60),
+      TikTokShareStatus.liked => (Icons.favorite, 'Likée', _green),
       TikTokShareStatus.toConfirm => (
           Icons.help_outline,
-          'Pas dans ta bibliothèque',
+          'À valider',
           Colors.amber
         ),
       TikTokShareStatus.downloading => (
           null,
-          'Téléchargement sur le NAS…',
-          Colors.white70
+          'Téléchargement…',
+          Colors.white60
         ),
       TikTokShareStatus.needsInfo => (
           Icons.edit_note,
@@ -423,93 +343,121 @@ class _StatusLine extends StatelessWidget {
           Colors.redAccent
         ),
     };
-    return Row(
-      children: [
-        if (icon == null)
-          const SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2, color: _green),
-          )
-        else
-          Icon(icon, color: color, size: 16),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(label,
-              style: TextStyle(
-                  color: color, fontSize: 13, fontWeight: FontWeight.w600)),
-        ),
-      ],
-    );
-  }
-}
-
-class _CandidateTile extends StatelessWidget {
-  const _CandidateTile({required this.candidate, this.onChoose});
-
-  final TikTokCandidate candidate;
-
-  /// Pour l'autre proposition : la choisir a la place de la premiere.
-  final VoidCallback? onChoose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.black26,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
+    final by = share.authorNickname.isNotEmpty
+        ? share.authorNickname
+        : (share.author.isNotEmpty ? '@${share.author}' : '');
+    return Tooltip(
+      // Le detail (legende, explication) reste accessible sans encombrer.
+      message: [
+        if (share.caption.isNotEmpty) share.caption,
+        if (share.message != null) share.message!,
+      ].join('\n'),
+      triggerMode: TooltipTriggerMode.longPress,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: candidate.coverUrl == null
-                  ? const ColoredBox(
-                      color: Colors.white10,
-                      child: Icon(Icons.album, color: Colors.white38))
-                  : Image.network(candidate.coverUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          const ColoredBox(color: Colors.white10)),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(candidate.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white)),
-                Text(
-                  [
-                    candidate.artist,
-                    if (candidate.album != null) candidate.album!
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+          Text(music,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 3),
+          Row(
+            children: [
+              if (icon == null)
+                const SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 1.5, color: _green),
+                )
+              else
+                Icon(icon, color: color, size: 13),
+              const SizedBox(width: 4),
+              Text(label,
+                  style: TextStyle(
+                      color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+              if (by.isNotEmpty)
+                Expanded(
+                  child: Text(' · $by',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(color: Colors.white38, fontSize: 12)),
                 ),
-              ],
-            ),
+            ],
           ),
-          if (onChoose != null)
-            TextButton(
-              onPressed: onChoose,
-              child: const Text('Choisir'),
-            ),
         ],
       ),
     );
   }
 }
 
+/// Proposition de morceau, sur une ligne. La premiere est celle que
+/// « Télécharger » prendra ; l'autre se choisit d'un tap.
+class _CandidateTile extends StatelessWidget {
+  const _CandidateTile({
+    required this.candidate,
+    this.onChoose,
+    this.selected = false,
+  });
+
+  final TikTokCandidate candidate;
+  final VoidCallback? onChoose;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onChoose,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(52, 3, 12, 3),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: candidate.coverUrl == null
+                    ? const ColoredBox(
+                        color: Colors.white10,
+                        child:
+                            Icon(Icons.album, color: Colors.white38, size: 16))
+                    : Image.network(candidate.coverUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const ColoredBox(color: Colors.white10)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${candidate.title} · ${candidate.artist}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white54,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? _green : Colors.white38,
+              size: 18,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Boutons en icones seules (infobulle au survol / appui long).
 class _Actions extends StatelessWidget {
   const _Actions({required this.share, required this.controller});
 
@@ -519,49 +467,22 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final buttons = <Widget>[
-      switch (share.status) {
-        TikTokShareStatus.liked => _button(
-            icon: Icons.play_arrow,
-            label: 'Écouter',
-            onPressed: () => _play(context),
-          ),
-        TikTokShareStatus.toConfirm => _button(
-            icon: Icons.download,
-            label: 'Télécharger',
-            primary: true,
-            onPressed: () => controller.confirm(share.id),
-          ),
-        TikTokShareStatus.needsInfo => _button(
-            icon: Icons.edit,
-            label: 'Indiquer la musique',
-            primary: true,
-            onPressed: () => _editMusic(context, controller, share),
-          ),
-        TikTokShareStatus.failed => _button(
-            icon: Icons.refresh,
-            label: 'Réessayer',
-            onPressed: () => controller.retry(share.id),
-          ),
-        _ => const SizedBox.shrink(),
-      },
-      if (share.status == TikTokShareStatus.needsInfo)
-        _button(
-          icon: Icons.refresh,
-          label: 'Relire la vidéo',
-          onPressed: () => controller.retry(share.id),
-        ),
+      if (share.status == TikTokShareStatus.liked)
+        _icon(Icons.play_arrow, 'Écouter', () => _play(context)),
+      if (share.status == TikTokShareStatus.toConfirm)
+        _icon(Icons.download, 'Télécharger', () => controller.confirm(share.id),
+            primary: true),
+      if (share.status == TikTokShareStatus.failed ||
+          share.status == TikTokShareStatus.needsInfo)
+        _icon(Icons.refresh, 'Réessayer', () => controller.retry(share.id)),
       if (share.status == TikTokShareStatus.toConfirm ||
-          share.status == TikTokShareStatus.failed)
-        _button(
-          icon: Icons.edit,
-          label: 'Corriger',
-          onPressed: () => _editMusic(context, controller, share),
-        ),
+          share.status == TikTokShareStatus.failed ||
+          share.status == TikTokShareStatus.needsInfo)
+        _icon(Icons.edit, 'Corriger la musique',
+            () => _editMusic(context, controller, share),
+            primary: share.status == TikTokShareStatus.needsInfo),
     ];
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Wrap(spacing: 8, runSpacing: 4, children: buttons),
-    );
+    return Row(mainAxisSize: MainAxisSize.min, children: buttons);
   }
 
   void _play(BuildContext context) {
@@ -571,33 +492,76 @@ class _Actions extends StatelessWidget {
     if (track != null) state.playTrack(track);
   }
 
-  Widget _button({
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-    bool primary = false,
-  }) {
-    final style = primary
-        ? FilledButton.styleFrom(
-            backgroundColor: _green,
-            foregroundColor: Colors.black,
-            visualDensity: VisualDensity.compact,
-          )
-        : OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            side: const BorderSide(color: Colors.white24),
-            visualDensity: VisualDensity.compact,
-          );
-    return primary
-        ? FilledButton.icon(
-            style: style,
-            onPressed: onPressed,
-            icon: Icon(icon, size: 18),
-            label: Text(label))
-        : OutlinedButton.icon(
-            style: style,
-            onPressed: onPressed,
-            icon: Icon(icon, size: 18),
-            label: Text(label));
+  Widget _icon(IconData icon, String tooltip, VoidCallback onPressed,
+      {bool primary = false}) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      onPressed: onPressed,
+      style: primary
+          ? IconButton.styleFrom(
+              backgroundColor: _green, foregroundColor: Colors.black)
+          : null,
+      icon: Icon(icon, size: 20, color: primary ? Colors.black : Colors.white),
+    );
+  }
+}
+
+class _MoreMenu extends StatelessWidget {
+  const _MoreMenu({required this.share, required this.controller});
+
+  final TikTokShare share;
+  final TikTokShareController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_vert, color: Colors.white54, size: 20),
+      color: const Color(0xFF1E1E1E),
+      onSelected: (value) {
+        switch (value) {
+          case 'open':
+            launchUrl(Uri.parse(share.url),
+                mode: LaunchMode.externalApplication);
+          case 'edit':
+            _editMusic(context, controller, share);
+          case 'retry':
+            controller.retry(share.id);
+          case 'delete':
+            controller.remove(share.id);
+        }
+      },
+      itemBuilder: (_) => [
+        if (share.caption.isNotEmpty || share.message != null)
+          PopupMenuItem(
+            enabled: false,
+            child: Text(
+              [
+                if (share.caption.isNotEmpty) share.caption,
+                if (share.message != null) share.message!,
+              ].join('\n\n'),
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60, fontSize: 12),
+            ),
+          ),
+        const PopupMenuItem(
+            value: 'open',
+            child:
+                Text('Voir la vidéo', style: TextStyle(color: Colors.white))),
+        const PopupMenuItem(
+            value: 'edit',
+            child: Text('Corriger la musique',
+                style: TextStyle(color: Colors.white))),
+        const PopupMenuItem(
+            value: 'retry',
+            child:
+                Text('Relire la vidéo', style: TextStyle(color: Colors.white))),
+        const PopupMenuItem(
+            value: 'delete',
+            child: Text('Retirer de la liste',
+                style: TextStyle(color: Colors.white))),
+      ],
+    );
   }
 }

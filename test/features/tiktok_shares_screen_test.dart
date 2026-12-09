@@ -76,8 +76,10 @@ void main() {
     }
 
     expect(find.text('Titre – Artiste'), findsOneWidget);
-    expect(find.text('Pas dans ta bibliothèque'), findsOneWidget);
-    expect(find.text('Télécharger'), findsOneWidget);
-    expect(find.text('Corriger'), findsOneWidget);
+    // Carte compacte : etat court, boutons en icones (infobulles).
+    expect(find.text('À valider'), findsOneWidget);
+    expect(find.byTooltip('Télécharger'), findsOneWidget);
+    expect(find.byTooltip('Corriger la musique'), findsOneWidget);
+    expect(find.text('Télécharger'), findsNothing);
   });
 }

@@ -228,4 +228,22 @@ void main() {
     expect(info.authorNickname, 'Vink');
     expect(info.author, 'vink_officiel');
   });
+
+  group('captionQueries', () {
+    test('titre entre guillemets en premier, phrase raccourcie ensuite', () {
+      final q = captionQueries('« Trop tard » NOUVEAU SINGLE, NOUVEAU CLIP 🔥');
+      expect(q.first, 'Trop tard');
+      expect(q, isNot(contains(contains('NOUVEAU'))));
+    });
+
+    test('sans guillemets : les mots d annonce sont retires', () {
+      expect(captionQueries('Mon nouveau single Trop tard dispo partout').first,
+          'Trop tard');
+    });
+
+    test('guillemets droits et typographiques', () {
+      expect(quotedInCaption('"Trop tard" et “Plus tard”'),
+          ['Trop tard', 'Plus tard']);
+    });
+  });
 }

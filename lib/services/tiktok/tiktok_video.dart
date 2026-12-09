@@ -270,3 +270,40 @@ String captionSearchText(String caption, {int maxWords = 8}) {
       .join(' ');
   return cleaned;
 }
+
+/// Textes entre guillemets d'une legende (« Trop tard », "Trop tard"...) :
+/// c'est souvent le titre que l'artiste presente.
+List<String> quotedInCaption(String caption) => RegExp(
+      r'«\s*([^»]{1,60}?)\s*»|"([^"]{1,60})"|“([^”]{1,60})”',
+    )
+        .allMatches(caption)
+        .map((m) => (m.group(1) ?? m.group(2) ?? m.group(3) ?? '').trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+
+final _announceWords = RegExp(
+  r'\b(nouveaux?|nouvelles?|new|mon|ma|mes|notre|single|clip|son|sons|'
+  r'titre|morceau|track|song|chanson|album|ep|projet|musique|sortie|'
+  r'dispo|disponible|partout|out|now|maintenant|lien|bio|en|le|la|les|'
+  r'un|une|des|et|sur|est|is)\b',
+  caseSensitive: false,
+);
+
+/// Recherches a essayer pour trouver le morceau d'un createur d'apres sa
+/// legende, de la plus precise a la plus large. Deezer exige que tous les
+/// mots correspondent : une phrase entiere (« Trop tard NOUVEAU SINGLE
+/// NOUVEAU CLIP ») ne renvoie rien.
+List<String> captionQueries(String caption) {
+  final queries = <String>[...quotedInCaption(caption)];
+  final words = captionSearchText(caption, maxWords: 20)
+      .replaceAll(_announceWords, ' ')
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  for (final n in const [5, 3, 2]) {
+    if (words.isEmpty) break;
+    final q = words.take(n).join(' ');
+    if (!queries.contains(q)) queries.add(q);
+  }
+  return queries;
+}

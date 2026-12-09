@@ -97,25 +97,30 @@ Future<TikTokCandidate?> deezerCandidate(
 /// legende.
 Future<TikTokCandidate?> deezerCaptionCandidate(
     DiscoveryService discovery, List<String> artists, String caption) async {
-  final words = captionSearchText(caption);
-  if (words.isEmpty) return null;
+  final queries = captionQueries(caption);
+  if (queries.isEmpty) return null;
   final normalizedCaption = MatchingService.normalize(caption);
   try {
     for (final artist in artists) {
-      final results = await discovery.searchTracks('$artist $words', limit: 10);
-      final best = results.where((t) {
-        if (!MatchingService.artistsMatch(t.artistName, artist)) return false;
-        final title =
-            MatchingService.normalize(MatchingService.coreTitle(t.title));
-        return title.isNotEmpty && normalizedCaption.contains(title);
-      }).firstOrNull;
-      if (best != null) {
-        return TikTokCandidate(
-          title: best.title,
-          artist: best.artistName,
-          album: best.albumName == 'Inconnu' ? null : best.albumName,
-          coverUrl: best.coverUrl,
-        );
+      for (final query in queries) {
+        final results =
+            await discovery.searchTracks('$artist $query', limit: 10);
+        final best = results.where((t) {
+          if (!MatchingService.artistsMatch(t.artistName, artist)) {
+            return false;
+          }
+          final title =
+              MatchingService.normalize(MatchingService.coreTitle(t.title));
+          return title.isNotEmpty && normalizedCaption.contains(title);
+        }).firstOrNull;
+        if (best != null) {
+          return TikTokCandidate(
+            title: best.title,
+            artist: best.artistName,
+            album: best.albumName == 'Inconnu' ? null : best.albumName,
+            coverUrl: best.coverUrl,
+          );
+        }
       }
     }
   } catch (e) {

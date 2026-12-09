@@ -255,7 +255,8 @@ class TikTokShareController extends ChangeNotifier {
   Future<void> retry(String id) async {
     final share = byId(id);
     if (share == null) return;
-    if (share.status == TikTokShareStatus.needsInfo) {
+    if (share.status == TikTokShareStatus.downloading) return;
+    if (share.status != TikTokShareStatus.failed) {
       // Relit la video depuis le debut (TikTok a pu reconnaitre le morceau
       // depuis, ou une version precedente de l'app lisait mal la page).
       share
