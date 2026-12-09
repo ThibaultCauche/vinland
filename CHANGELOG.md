@@ -9,6 +9,12 @@ commit.
 
 ## [Non publié]
 
+## [2.4.0] - 2026-12-09
+
+Partage depuis TikTok, YouTube et SoundCloud, téléchargements sans
+fenêtre bloquante. Notes pour les amis :
+[docs/release-notes/v2.4.0.md](docs/release-notes/v2.4.0.md).
+
 ### Ajouté
 - Partage depuis TikTok : dans TikTok, « Partager » puis « Vinland »
   envoie la vidéo sans quitter TikTok. Vinland lit le titre et l'artiste
@@ -513,7 +519,8 @@ Première version publiée par le workflow de release GitHub Actions.
 - Première version : lecture depuis Navidrome, bibliothèque, page Amis,
   reprise auto Bluetooth, retours via Discord, auto-update Windows.
 
-[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...HEAD
+[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/ThibaultCauche/vinland/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ThibaultCauche/vinland/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/ThibaultCauche/vinland/compare/v2.1.0...v2.1.1
