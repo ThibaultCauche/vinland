@@ -1,5 +1,6 @@
 import 'widgets/app_messenger.dart';
 import 'dart:async';
+import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:media_kit/media_kit.dart' hide Track;
 import 'package:metadata_god/metadata_god.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -30,6 +33,11 @@ import 'services/deck_player_engine.dart';
 import 'services/just_audio_player_engine.dart';
 import 'services/media_kit_player_engine.dart';
 import 'services/deep_link_service.dart';
+import 'controllers/tiktok_share_controller.dart';
+import 'services/download_worker_service.dart';
+import 'services/tiktok/app_state_tiktok_library.dart';
+import 'services/tiktok/shared_text_inbox.dart';
+import 'services/tiktok/tiktok_resolver.dart';
 import 'services/audio_visualizer.dart';
 import 'widgets/sharing_consent_dialog.dart';
 import 'widgets/mini_player.dart';
@@ -217,12 +225,45 @@ Future<void> main() async {
     }
     unawaited(DeepLinkService(appState).init());
 
+    // « Partagé à Vinland » : videos TikTok envoyees depuis le menu
+    // Partager du telephone (ou liens colles sur PC).
+    final tiktokShares = TikTokShareController(
+      library: AppStateTikTokLibrary(appState, music),
+      lookup: TikTokResolver().resolve,
+      searchCandidate: (artist, title) =>
+          deezerCandidate(discovery, artist, title),
+      worker: DownloadWorkerService(),
+      store: FileTikTokShareStore(() async {
+        final root = await getApplicationSupportDirectory();
+        return Directory(p.join(root.path, 'userdata'));
+      }),
+    )..onNotice = (message) {
+        final messenger = vinlandMessengerKey.currentState;
+        messenger
+          ?..removeCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text(message),
+            backgroundColor: const Color(0xFF2A2A2A),
+          ));
+      };
+    final sharedInbox = SharedTextInbox();
+    Future<void> drainSharedInbox() async {
+      for (final text in await sharedInbox.takePending()) {
+        await tiktokShares.addFromText(text);
+      }
+    }
+
+    sharedInbox.onPendingChanged = () => unawaited(drainSharedInbox());
+    unawaited(drainSharedInbox());
+    AppLifecycleListener(onResume: () => unawaited(drainSharedInbox()));
+
     runApp(VinlandApp(
       audioHandler: audioHandler,
       appState: appState,
       music: music,
       navidrome: navidrome,
       discovery: discovery,
+      tiktokShares: tiktokShares,
     ));
   }, (error, stack) {
     debugPrint('ZONE ERROR: $error\n$stack');
@@ -235,6 +276,7 @@ class VinlandApp extends StatelessWidget {
   final MusicService music;
   final NavidromeService navidrome;
   final DiscoveryService discovery;
+  final TikTokShareController tiktokShares;
   const VinlandApp({
     super.key,
     required this.audioHandler,
@@ -242,6 +284,7 @@ class VinlandApp extends StatelessWidget {
     required this.music,
     required this.navidrome,
     required this.discovery,
+    required this.tiktokShares,
   });
 
   @override
@@ -262,6 +305,8 @@ class VinlandApp extends StatelessWidget {
           Provider<MusicService>.value(value: music),
           Provider<NavidromeService>.value(value: navidrome),
           Provider<DiscoveryService>.value(value: discovery),
+          ChangeNotifierProvider<TikTokShareController>.value(
+              value: tiktokShares),
           Provider<VinlandAudioHandler>.value(value: audioHandler),
         ],
         child: MaterialApp(

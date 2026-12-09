@@ -9,6 +9,16 @@ commit.
 
 ## [Non publié]
 
+### Ajouté
+- Partage depuis TikTok : dans TikTok, « Partager » puis « Vinland »
+  envoie la vidéo sans quitter TikTok. Vinland lit le titre et l'artiste
+  du son, like le morceau s'il est déjà dans la bibliothèque, et sinon
+  propose de le télécharger (rien n'est téléchargé sans validation). Les
+  « sons originaux » se complètent à la main.
+- Page « Partagé à Vinland » (Bibliothèque sur téléphone, menu du profil
+  sur PC) : les vidéos partagées, leur état, et un bouton pour coller un
+  lien TikTok sur PC.
+
 ## [2.3.0] - 2026-11-02
 
 Écoute hors-ligne complète, sur Android et sur PC. Notes pour les amis :

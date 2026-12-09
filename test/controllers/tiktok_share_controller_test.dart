@@ -1,0 +1,291 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vinland/controllers/tiktok_share_controller.dart';
+import 'package:vinland/domain/tiktok_share.dart';
+import 'package:vinland/services/download_worker_service.dart';
+import 'package:vinland/services/tiktok/tiktok_video.dart';
+
+import '../fakes/fake_screen_deps.dart';
+
+class _FakeLibrary extends ChangeNotifier implements TikTokLibrary {
+  bool ready = true;
+  String? account = 'thibault';
+
+  /// 'artiste|titre' -> id
+  final owned = <String, String>{};
+  final liked = <String>{};
+  final arrivesAfterDownload = <String, String>{};
+
+  @override
+  bool get isReady => ready;
+
+  @override
+  String? get accountName => account;
+
+  @override
+  Future<String?> findTrack(String artist, String title) async =>
+      owned['$artist|$title'];
+
+  @override
+  Future<void> ensureLiked(String trackId) async => liked.add(trackId);
+
+  @override
+  Future<String?> adoptDownloadedTrack(String artist, String title) async {
+    final id = arrivesAfterDownload['$artist|$title'];
+    if (id != null) owned['$artist|$title'] = id;
+    return id;
+  }
+}
+
+class _MemoryStore implements TikTokShareStore {
+  final saved = <String, List<Map<String, dynamic>>>{};
+
+  @override
+  Future<List<TikTokShare>> load(String account) async => (saved[account] ?? [])
+      .map(TikTokShare.fromJson)
+      .whereType<TikTokShare>()
+      .toList();
+
+  @override
+  Future<void> save(String account, List<TikTokShare> shares) async {
+    saved[account] = shares.map((s) => s.toJson()).toList();
+  }
+}
+
+const _link = 'Regarde ! https://vm.tiktok.com/ZMabc/';
+
+void main() {
+  late _FakeLibrary library;
+  late _MemoryStore store;
+  late FakeDownloadWorker worker;
+  late ManualWait wait;
+  late Map<String, TikTokVideoInfo?> videos;
+  late Map<String, TikTokCandidate?> deezer;
+  late List<String> notices;
+
+  TikTokShareController build() {
+    final c = TikTokShareController(
+      library: library,
+      lookup: (url) async => videos[url.toString()],
+      searchCandidate: (artist, title) async => deezer['$artist|$title'],
+      worker: worker,
+      store: store,
+      wait: wait.call,
+    )..onNotice = notices.add;
+    addTearDown(c.dispose);
+    return c;
+  }
+
+  Future<void> settle() => pumpEventQueue();
+
+  setUp(() {
+    library = _FakeLibrary();
+    store = _MemoryStore();
+    worker = FakeDownloadWorker();
+    wait = ManualWait();
+    notices = [];
+    videos = {
+      'https://vm.tiktok.com/ZMabc/': const TikTokVideoInfo(
+        caption: 'trop bien',
+        author: 'dj',
+        musicTitle: 'Blinding Lights',
+        musicArtist: 'The Weeknd',
+      ),
+    };
+    deezer = {};
+  });
+
+  test('morceau deja dans la bibliotheque : like direct, rien a telecharger',
+      () async {
+    library.owned['The Weeknd|Blinding Lights'] = 't1';
+    final c = build();
+    await settle();
+
+    expect(await c.addFromText(_link), isTrue);
+    await settle();
+
+    final share = c.shares.single;
+    expect(share.status, TikTokShareStatus.liked);
+    expect(share.trackId, 't1');
+    expect(library.liked, {'t1'});
+    expect(worker.requests, isEmpty);
+    expect(notices.single, contains('Blinding Lights'));
+  });
+
+  test('absent : proposition a valider, aucun telechargement sans accord',
+      () async {
+    deezer['The Weeknd|Blinding Lights'] = const TikTokCandidate(
+        title: 'Blinding Lights', artist: 'The Weeknd', album: 'After Hours');
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+
+    final share = c.shares.single;
+    expect(share.status, TikTokShareStatus.toConfirm);
+    expect(share.candidate!.album, 'After Hours');
+    expect(worker.requests, isEmpty);
+    expect(c.pendingActionCount, 1);
+
+    library.arrivesAfterDownload['The Weeknd|Blinding Lights'] = 't9';
+    unawaited(c.confirm(share.id));
+    await settle();
+    expect(share.status, TikTokShareStatus.downloading);
+    expect(
+        worker.requests.single, 'The Weeknd - Blinding Lights (After Hours)');
+
+    wait.finish(DownloadJobState.done);
+    await settle();
+    expect(share.status, TikTokShareStatus.liked);
+    expect(library.liked, {'t9'});
+    expect(c.pendingActionCount, 0);
+  });
+
+  test('Deezer nomme le morceau autrement et on l\'a deja sous ce nom',
+      () async {
+    deezer['The Weeknd|Blinding Lights'] =
+        const TikTokCandidate(title: 'Blinding Lights (Remix)', artist: 'X');
+    library.owned['X|Blinding Lights (Remix)'] = 't2';
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.liked);
+    expect(library.liked, {'t2'});
+  });
+
+  test('son original : a completer, puis correction a la main', () async {
+    videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+      caption: 'sped up',
+      musicTitle: 'son original - dj',
+      musicArtist: 'dj',
+      isOriginalSound: true,
+    );
+    library.owned['Daft Punk|One More Time'] = 't3';
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+
+    final share = c.shares.single;
+    expect(share.status, TikTokShareStatus.needsInfo);
+    expect(share.message, contains('Son original'));
+
+    await c.correct(share.id, artist: ' Daft Punk ', title: 'One More Time');
+    await settle();
+    expect(share.status, TikTokShareStatus.liked);
+    expect(library.liked, {'t3'});
+  });
+
+  test('video illisible : echec, et reessayer relit la video', () async {
+    videos.clear();
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.failed);
+
+    videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+        musicTitle: 'Blinding Lights', musicArtist: 'The Weeknd');
+    library.owned['The Weeknd|Blinding Lights'] = 't1';
+    await c.retry(c.shares.single.id);
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.liked);
+  });
+
+  test('telechargement en echec : message et possibilite de reessayer',
+      () async {
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+    final share = c.shares.single;
+    // Pas de proposition Deezer : on propose les noms TikTok tels quels.
+    expect(share.candidate!.title, 'Blinding Lights');
+    expect(share.message, contains('Deezer'));
+
+    unawaited(c.confirm(share.id));
+    await settle();
+    wait.finish(DownloadJobState.failed);
+    await settle();
+    expect(share.status, TikTokShareStatus.failed);
+    expect(share.jobId, isNull);
+  });
+
+  test('le meme lien partage deux fois ne cree qu\'une entree', () async {
+    library.owned['The Weeknd|Blinding Lights'] = 't1';
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await c.addFromText('https://vm.tiktok.com/ZMabc/');
+    await settle();
+    expect(c.shares, hasLength(1));
+    expect(notices, contains(contains('déjà')));
+  });
+
+  test('texte sans lien TikTok refuse', () async {
+    final c = build();
+    await settle();
+    expect(await c.addFromText('https://youtube.com/x'), isFalse);
+    expect(c.shares, isEmpty);
+  });
+
+  test('partage recu avant la connexion : traite une fois pret', () async {
+    library
+      ..account = null
+      ..ready = false
+      ..owned['The Weeknd|Blinding Lights'] = 't1';
+    final c = build();
+    await c.addFromText(_link);
+    await settle();
+    expect(c.shares, isEmpty);
+
+    library.account = 'thibault';
+    library.notifyListeners();
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.analyzing);
+
+    library.ready = true;
+    library.notifyListeners();
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.liked);
+  });
+
+  test('sauvegarde par compte, telechargement repris apres relance', () async {
+    deezer['The Weeknd|Blinding Lights'] =
+        const TikTokCandidate(title: 'Blinding Lights', artist: 'The Weeknd');
+    final first = build();
+    await settle();
+    await first.addFromText(_link);
+    await settle();
+    unawaited(first.confirm(first.shares.single.id));
+    await settle();
+    expect(store.saved['thibault']!.single['status'], 'downloading');
+    expect(store.saved['thibault']!.single['jobId'], 'job-1');
+
+    // L'app est fermee pendant le telechargement puis relancee.
+    final restarted = build();
+    await settle();
+    expect(restarted.shares.single.status, TikTokShareStatus.downloading);
+    library.arrivesAfterDownload['The Weeknd|Blinding Lights'] = 't7';
+    // Deux attentes : celle de la premiere instance et celle reprise.
+    wait.finish(DownloadJobState.done);
+    wait.finish(DownloadJobState.done);
+    await settle();
+    expect(restarted.shares.single.status, TikTokShareStatus.liked);
+    expect(store.saved['thibault']!.single['trackId'], 't7');
+  });
+
+  test('retirer une video de la liste', () async {
+    library.owned['The Weeknd|Blinding Lights'] = 't1';
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+    await c.remove(c.shares.single.id);
+    expect(c.shares, isEmpty);
+    expect(store.saved['thibault'], isEmpty);
+  });
+}

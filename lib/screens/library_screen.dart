@@ -1,4 +1,6 @@
 import 'downloads_screen.dart';
+import 'tiktok_shares_screen.dart';
+import '../controllers/tiktok_share_controller.dart';
 import '../domain/offline_playback.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -97,6 +99,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                       ),
                     ),
                     const Spacer(),
+                    const _TikTokSharesButton(),
                     IconButton(
                       tooltip: 'Musique téléchargée',
                       icon: const Icon(Icons.download_for_offline,
@@ -1063,5 +1066,28 @@ class _AlbumCoverGrid extends StatelessWidget {
             : null,
       );
     });
+  }
+}
+
+/// Acces a « Partagé à Vinland », avec le nombre de videos TikTok qui
+/// attendent une validation ou une correction.
+class _TikTokSharesButton extends StatelessWidget {
+  const _TikTokSharesButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final pending =
+        context.select<TikTokShareController, int>((c) => c.pendingActionCount);
+    return IconButton(
+      tooltip: 'Partagé à Vinland',
+      icon: Badge(
+        isLabelVisible: pending > 0,
+        backgroundColor: const Color(0xFF1DB954),
+        textColor: Colors.black,
+        label: Text('$pending'),
+        child: const Icon(Icons.music_video, color: Colors.white),
+      ),
+      onPressed: () => Navigator.of(context).push(TikTokSharesScreen.route()),
+    );
   }
 }
