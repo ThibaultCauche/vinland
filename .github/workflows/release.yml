@@ -36,6 +36,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # flutter-action decompresse le SDK avec `unzip`, que l'image
+      # windows-2022 ne fournit plus (echec de la release v2.4.0 :
+      # "unzip: command not found"). Installe seulement s'il manque.
+      - name: Installer unzip (requis par flutter-action)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip --no-progress -y
+          }
+          unzip -v | Select-Object -First 1
+
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
