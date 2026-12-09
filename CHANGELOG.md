@@ -9,6 +9,20 @@ commit.
 
 ## [Non publié]
 
+### Ajouté
+- Partage depuis TikTok : dans TikTok, « Partager » puis « Vinland »
+  envoie la vidéo sans quitter TikTok. Vinland lit le titre et l'artiste
+  du son, like le morceau s'il est déjà dans la bibliothèque, et sinon
+  propose de le télécharger (rien n'est téléchargé sans validation). Les
+  « sons originaux » se complètent à la main.
+- Page « Partagé à Vinland » (Bibliothèque sur téléphone, menu du profil
+  sur PC) : les vidéos partagées, leur état, et un bouton pour coller un
+  lien TikTok sur PC.
+- Sons absents de Deezer : partager une vidéo YouTube ou SoundCloud à
+  Vinland (ou coller son lien dans « Corriger la musique ») télécharge le
+  son depuis ce lien, après validation du titre et de l'artiste. Demande
+  la mise à jour du service de téléchargement sur le NAS.
+
 ### Corrigé
 - Les titres likés ou ajoutés depuis un autre appareil apparaissent sans
   relancer l'app : synchro au retour au premier plan, et toutes les

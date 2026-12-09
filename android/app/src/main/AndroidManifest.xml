@@ -76,6 +76,23 @@
             android:name=".ResumePlaybackService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
+        <!-- Menu « Partager » d'Android : un lien TikTok envoye a Vinland
+             est depose dans SharedTextInbox sans ouvrir l'app (voir
+             ShareReceiverActivity et lib/services/tiktok/). -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:label="Vinland"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MainActivity"
             android:exported="true"
