@@ -29,6 +29,7 @@ class MainActivity: AudioServiceActivity() {
         FlutterEngineCache.getInstance().put(MAIN_ENGINE_ID, flutterEngine)
         BluetoothTrustedDevices.registerWith(flutterEngine, applicationContext)
         AudioVisualizer.registerWith(flutterEngine, applicationContext)
+        SharedTextInbox.registerWith(flutterEngine, applicationContext)
     }
 
     companion object {
