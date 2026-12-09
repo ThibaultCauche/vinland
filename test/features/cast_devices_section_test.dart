@@ -103,4 +103,38 @@ void main() {
       isNull,
     );
   });
+
+  testWidgets(
+      'musique sur le PC : « Cet appareil » n est pas coche, le toucher '
+      'reprend la lecture ici', (tester) async {
+    final cast = CastController(output: _Output(), scanner: _Scanner());
+    var playHere = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CastDevicesSection(
+          cast: cast,
+          playingElsewhere: true,
+          onPlayHere: () => playHere++,
+        ),
+      ),
+    ));
+    final tile = find.ancestor(
+        of: find.text('Cet appareil'), matching: find.byType(ListTile));
+    expect(find.descendant(of: tile, matching: find.byIcon(Icons.check)),
+        findsNothing);
+    await tester.tap(find.text('Cet appareil'));
+    expect(playHere, 1);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: CastDevicesSection(cast: cast)),
+    ));
+    expect(
+        find.descendant(
+            of: find.ancestor(
+                of: find.text('Cet appareil'), matching: find.byType(ListTile)),
+            matching: find.byIcon(Icons.check)),
+        findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    cast.dispose();
+  });
 }

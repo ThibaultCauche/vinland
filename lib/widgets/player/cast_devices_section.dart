@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../controllers/cast_controller.dart';
@@ -9,9 +10,20 @@ const _green = Color(0xFF1DB954);
 /// Partie « Diffuser sur » du menu Peripheriques : la liste des Chromecast
 /// du Wi-Fi, cherchees tant que le menu est ouvert.
 class CastDevicesSection extends StatefulWidget {
-  const CastDevicesSection({super.key, required this.cast});
+  const CastDevicesSection({
+    super.key,
+    required this.cast,
+    this.playingElsewhere = false,
+    this.onPlayHere,
+  });
 
   final CastController cast;
+
+  /// La musique joue sur un autre appareil du compte (PC <-> telephone) :
+  /// « Cet appareil » n'est alors pas coche, et le toucher y reprend la
+  /// lecture ([onPlayHere]).
+  final bool playingElsewhere;
+  final VoidCallback? onPlayHere;
 
   @override
   State<CastDevicesSection> createState() => _CastDevicesSectionState();
@@ -65,10 +77,14 @@ class _CastDevicesSectionState extends State<CastDevicesSection> {
               ),
             ),
             _tile(
-              icon: Icons.phone_android,
+              icon: thisDeviceIcon(),
               title: 'Cet appareil',
-              selected: !cast.isCasting,
-              onTap: cast.isCasting ? cast.disconnect : null,
+              selected: !cast.isCasting && !widget.playingElsewhere,
+              onTap: widget.playingElsewhere
+                  ? widget.onPlayHere
+                  : cast.isCasting
+                      ? cast.disconnect
+                      : null,
             ),
             for (final device in devices)
               _tile(
@@ -186,3 +202,13 @@ String deviceMenuTooltip(CastController cast) {
   final device = cast.device;
   return device == null ? 'Périphériques' : 'Lecture sur ${device.name}';
 }
+
+/// Icone de l'appareil qui affiche le menu : ordinateur sur PC, telephone
+/// ailleurs.
+IconData thisDeviceIcon() => switch (defaultTargetPlatform) {
+      TargetPlatform.windows ||
+      TargetPlatform.linux ||
+      TargetPlatform.macOS =>
+        Icons.computer,
+      _ => Icons.phone_android,
+    };
