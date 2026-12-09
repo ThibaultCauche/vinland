@@ -154,14 +154,21 @@ class FakeDownloadWorker implements DownloadWorkerService {
   bool unreachable = false;
   final requests = <String>[];
 
+  /// Lien YouTube / SoundCloud de chaque demande (null : par le nom).
+  final urls = <String?>[];
+
   @override
   bool get isConfigured => true;
 
   @override
   Future<String?> requestDownload(
-      {required String artist, required String title, String? album}) async {
+      {required String artist,
+      required String title,
+      String? album,
+      String? url}) async {
     if (unreachable) return null;
     requests.add('$artist - $title (${album ?? 'sans album'})');
+    urls.add(url);
     return 'job-${requests.length}';
   }
 
