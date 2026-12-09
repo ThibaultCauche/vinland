@@ -80,4 +80,28 @@ void main() {
     expect(worker.requests, ['Daft Punk - Titre seul (sans album)']);
     model.dispose();
   });
+
+  test('en attente : cercle ; ensuite pourcentage sur la ligne', () async {
+    final model = open();
+    await pumpEventQueue();
+    final wait = ManualWait();
+
+    final done = model.downloadTrack(model.tracks[1], wait: wait.call);
+    await pumpEventQueue();
+    expect(model.downloadStateOf(2)!.progress, isNull);
+
+    wait.report(const DownloadJobStatus(
+        state: DownloadJobState.queued, stage: 'queued'));
+    expect(model.downloadStateOf(2)!.progress, isNull);
+
+    wait.report(const DownloadJobStatus(
+        state: DownloadJobState.running, stage: 'tagging'));
+    expect(model.downloadStateOf(2), DownloadUiState.downloading);
+    expect(model.downloadStateOf(2)!.progress, 0.85);
+
+    wait.finish(DownloadJobState.done);
+    await done;
+    expect(model.downloadStateOf(2), isNull);
+    model.dispose();
+  });
 }
