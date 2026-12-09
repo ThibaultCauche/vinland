@@ -4,11 +4,13 @@ import '../../models/discovered_track.dart';
 import '../../services/download_worker_service.dart';
 import 'library_port.dart';
 
-/// Attend la fin d'un telechargement demande au worker NAS. Chaque vue
-/// choisit comment : popup de progression (showDownloadProgressDialog) ou
-/// attente silencieuse (worker.waitForCompletion) -- voir download_waiters.
+/// Attend la fin d'un telechargement demande au worker NAS, en signalant
+/// chaque etat intermediaire a [onStatus] (pourcentage sur la ligne). Les
+/// vues passent waitSilently (voir download_waiters) ; les tests, une
+/// attente pilotee.
 typedef DownloadWaiter = Future<DownloadJobStatus> Function(
-    DownloadWorkerService worker, String jobId);
+    DownloadWorkerService worker, String jobId,
+    {void Function(DownloadJobStatus status)? onStatus});
 
 /// Base des view-models partages entre l'ecran mobile et la vue desktop
 /// d'une meme page (artiste, album, recherche...). Avant, chaque paire de
@@ -88,7 +90,17 @@ abstract class ScreenModel extends ChangeNotifier {
     }
     if (_disposed) return false;
 
-    final status = await wait(downloadWorker, jobId);
+    final status = await wait(downloadWorker, jobId, onStatus: (status) {
+      if (_disposed) return;
+      // En attente ou en recherche : cercle qui tourne. Pendant le
+      // telechargement, pourcentage si le worker le donne.
+      final progress =
+          status.state == DownloadJobState.running ? status.progress : null;
+      final current = _downloadStates[track.id];
+      if (current?.progress == progress) return;
+      _downloadStates[track.id] = DownloadUiState.progress(progress);
+      changed();
+    });
     if (_disposed) return false;
 
     if (status.state != DownloadJobState.done) {

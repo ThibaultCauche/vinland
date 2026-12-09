@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../models/track.dart';
 import '../services/download_worker_service.dart';
-import '../widgets/download_progress_dialog.dart';
+import '../widgets/download_button.dart';
 import '../widgets/track_tile.dart';
 import '../widgets/bottom_bar_reserve.dart';
 
@@ -17,7 +17,9 @@ class MissingTracksScreen extends StatefulWidget {
 class _MissingTracksScreenState extends State<MissingTracksScreen> {
   // Identite (meme reference que dans AppState.missingTracks) plutot que
   // valeur : deux entrees peuvent avoir le meme titre/artiste/album.
-  final Set<Map<String, dynamic>> _downloading = {};
+  /// Titres en cours de telechargement, avec leur avancement (null : en
+  /// attente ou en recherche).
+  final Map<Map<String, dynamic>, double?> _downloading = {};
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -60,7 +62,7 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
       return;
     }
 
-    setState(() => _downloading.add(entry));
+    setState(() => _downloading[entry] = null);
     try {
       final beforeIds = state.musicService.allTracks.map((t) => t.id).toSet();
       final album = (entry['album'] ?? '').toString();
@@ -75,8 +77,13 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
       }
 
       if (!mounted) return;
-      final status = await showDownloadProgressDialog(context,
-          worker: worker, jobId: jobId);
+      final status = await worker.waitForCompletion(jobId, onStatus: (s) {
+        final progress =
+            s.state == DownloadJobState.running ? s.progress : null;
+        if (mounted && _downloading[entry] != progress) {
+          setState(() => _downloading[entry] = progress);
+        }
+      });
       if (!mounted) return;
       if (status.state != DownloadJobState.done) {
         _showMessage(status.error ?? 'Échec du téléchargement.');
@@ -194,7 +201,7 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
                   itemCount: missing.length,
                   itemBuilder: (context, index) {
                     final track = missing[index];
-                    final isDownloading = _downloading.contains(track);
+                    final isDownloading = _downloading.containsKey(track);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(12),
@@ -246,13 +253,15 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
                             ),
                           ),
                           if (isDownloading)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: SizedBox(
-                                width: 20,
-                                height: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              child: DownloadStateIcon(
+                                state: DownloadUiState.progress(
+                                    _downloading[track]),
+                                showDownloadButton: false,
+                                onDownloadTap: () {},
+                                size: 20,
                               ),
                             )
                           else ...[

@@ -9,6 +9,17 @@ commit.
 
 ## [Non publié]
 
+### Corrigé
+- Plus aucune grosse fenêtre de téléchargement qui bloque l'app : la
+  recherche, les pages artiste, discographie, album à découvrir et titres
+  manquants affichent désormais l'avancement sur la ligne du titre, comme
+  les autres pages.
+
+### Ajouté
+- Pourcentage de téléchargement sur la ligne du titre (le cercle qui
+  tourne reste pour les titres en attente), dès que le service de
+  téléchargement du NAS le fournit.
+
 ## [2.3.0] - 2026-11-02
 
 Écoute hors-ligne complète, sur Android et sur PC. Notes pour les amis :
