@@ -9,6 +9,12 @@ commit.
 
 ## [Non publié]
 
+## [2.4.0] - 2026-12-09
+
+Partage depuis TikTok, YouTube et SoundCloud, téléchargements sans
+fenêtre bloquante. Notes pour les amis :
+[docs/release-notes/v2.4.0.md](docs/release-notes/v2.4.0.md).
+
 ### Ajouté
 - Partage depuis TikTok : dans TikTok, « Partager » puis « Vinland »
   envoie la vidéo sans quitter TikTok. Vinland lit le titre et l'artiste
@@ -32,13 +38,9 @@ commit.
   recherche, les pages artiste, discographie, album à découvrir et titres
   manquants affichent désormais l'avancement sur la ligne du titre, comme
   les autres pages.
-
-### Corrigé
 - Les titres likés ou ajoutés depuis un autre appareil apparaissent sans
   relancer l'app : synchro au retour au premier plan, et toutes les
   5 minutes sur PC tant que l'app reste ouverte.
-
-### Corrigé
 - Menu Périphériques : quand la musique joue sur ton autre appareil (PC ou
   téléphone), il est affiché comme appareil en cours de lecture, « Cet
   appareil » n'est plus coché, et le bouton s'appelle « Écouter sur cet
@@ -517,7 +519,8 @@ Première version publiée par le workflow de release GitHub Actions.
 - Première version : lecture depuis Navidrome, bibliothèque, page Amis,
   reprise auto Bluetooth, retours via Discord, auto-update Windows.
 
-[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...HEAD
+[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/ThibaultCauche/vinland/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ThibaultCauche/vinland/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/ThibaultCauche/vinland/compare/v2.1.0...v2.1.1
