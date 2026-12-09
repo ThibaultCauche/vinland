@@ -12,7 +12,43 @@ enum DownloadJobState { queued, running, done, failed, unknown }
 /// Etat d'affichage d'une ligne de titre non possede (album/artiste,
 /// local ou decouverte) pendant une requete de telechargement -- partage
 /// par tous les ecrans qui affichent l'icone "cloud_off" cliquable.
-enum DownloadUiState { downloading, failed }
+/// Etat d'un titre demande au worker, pour l'icone de fin de ligne
+/// (DownloadStateIcon).
+///
+/// Deux sortes : en cours ([downloading]) ou en echec ([failed]). Un titre
+/// en cours peut porter un [progress] (0 a 1) quand le worker sait ou il
+/// en est ; sans lui (en attente, recherche...), l'icone reste un cercle
+/// qui tourne. L'egalite ne compare que la sorte :
+/// `state == DownloadUiState.downloading` reste vrai quel que soit le
+/// pourcentage.
+@immutable
+class DownloadUiState {
+  const DownloadUiState._(this._failed, [this.progress]);
+
+  /// Telechargement en cours, avec un pourcentage connu.
+  factory DownloadUiState.progress(double? progress) =>
+      DownloadUiState._(false, progress?.clamp(0.0, 1.0));
+
+  static const downloading = DownloadUiState._(false);
+  static const failed = DownloadUiState._(true);
+
+  final bool _failed;
+
+  /// Avancement (0 a 1), null si inconnu ou en attente.
+  final double? progress;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DownloadUiState && other._failed == _failed;
+
+  @override
+  int get hashCode => _failed.hashCode;
+
+  @override
+  String toString() => _failed
+      ? 'DownloadUiState.failed'
+      : 'DownloadUiState.downloading(${progress ?? '-'})';
+}
 
 class DownloadJobStatus {
   final DownloadJobState state;
@@ -32,12 +68,18 @@ class DownloadJobStatus {
   /// telechargement classique, qui utilise plutot `files`.
   final String? summary;
 
+  /// Avancement du telechargement (0 a 1) quand le worker le connait
+  /// (champ "progress" de GET /downloads/<job_id>, en pourcentage 0-100).
+  /// Null en attente, pendant la recherche, ou avec un worker plus ancien.
+  final double? progress;
+
   const DownloadJobStatus({
     required this.state,
     this.files = const [],
     this.error,
     this.stage,
     this.summary,
+    this.progress,
   });
 
   factory DownloadJobStatus.fromJson(Map<String, dynamic> json) {
@@ -56,7 +98,82 @@ class DownloadJobStatus {
       error: json['error']?.toString(),
       stage: json['stage']?.toString(),
       summary: json['summary']?.toString(),
+      progress: _parseProgress(json['progress']),
     );
+  }
+}
+
+/// "progress" du worker : pourcentage 0-100 (nombre ou texte). Tout le
+/// reste (absent, illisible) = inconnu.
+double? _parseProgress(Object? raw) {
+  final value = raw is num ? raw.toDouble() : double.tryParse('$raw');
+  if (value == null || value.isNaN) return null;
+  return (value / 100).clamp(0.0, 1.0);
+}
+
+/// Pourcentage affiche sur la ligne d'un titre en cours de telechargement.
+///
+/// Le worker actuel ne donne que l'etape (recherche, telechargement,
+/// rangement), pas de pourcentage : on l'estime par paliers, et pendant le
+/// telechargement YouTube (l'etape la plus longue) on avance doucement
+/// avec le temps ecoule. Des que le worker envoie un vrai "progress", il
+/// remplace l'estimation. Null = en attente : cercle qui tourne.
+///
+/// Un estimateur par telechargement : il retient quand l'etape en cours a
+/// commence.
+class DownloadProgressEstimator {
+  DownloadProgressEstimator({DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+  String? _stage;
+  DateTime? _stageStart;
+  double _last = 0;
+
+  /// Duree typique du telechargement YouTube d'un titre.
+  static const typicalDownload = Duration(seconds: 45);
+
+  double? update(DownloadJobStatus status) {
+    if (status.state != DownloadJobState.running) return null;
+    final stage = status.stage;
+    if (stage != _stage) {
+      _stage = stage;
+      _stageStart = _clock();
+    }
+    final real = status.progress;
+    final double estimate;
+    if (real != null) {
+      // Vrai pourcentage du telechargement : on le place dans la tranche
+      // 20-75 % quand il ne couvre que l'etape YouTube.
+      estimate = stage == 'spotdl_downloading' || stage == 'lidarr_downloading'
+          ? 0.2 + real * 0.55
+          : real;
+    } else {
+      switch (stage) {
+        case 'lidarr_searching_artist':
+        case 'lidarr_searching_album':
+        case 'lidarr_unavailable':
+          estimate = 0.05;
+        case 'lidarr_downloading':
+        case 'spotdl_downloading':
+          // Avance vite au debut puis ralentit, sans jamais depasser 75 %.
+          final elapsed = _clock().difference(_stageStart!).inMilliseconds /
+              typicalDownload.inMilliseconds;
+          estimate = 0.2 + 0.55 * (1 - 1 / (1 + 2 * elapsed));
+        case 'tagging':
+          estimate = 0.85;
+        case 'scanning_library':
+          estimate = 0.93;
+        case null:
+        case 'queued':
+          return null;
+        default:
+          estimate = 0.1;
+      }
+    }
+    // Jamais de retour en arriere a l'ecran.
+    if (estimate > _last) _last = estimate;
+    return _last;
   }
 }
 
@@ -286,10 +403,12 @@ class DownloadWorkerService {
     String jobId, {
     Duration pollInterval = const Duration(seconds: 3),
     Duration timeout = maxJobDuration,
+    void Function(DownloadJobStatus status)? onStatus,
   }) async {
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
       final status = await getJobStatus(jobId);
+      if (status != null) onStatus?.call(status);
       if (status == null) {
         return const DownloadJobStatus(
           state: DownloadJobState.failed,

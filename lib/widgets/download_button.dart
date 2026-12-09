@@ -28,11 +28,40 @@ class DownloadStateIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (state == DownloadUiState.downloading) {
-      return SizedBox(
-        width: size,
-        height: size,
-        child: const CircularProgressIndicator(
-            strokeWidth: 2, color: Colors.white38),
+      final progress = state!.progress;
+      // En attente / en recherche : cercle qui tourne. Pendant le
+      // telechargement : anneau qui se remplit et pourcentage.
+      if (progress == null) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: const CircularProgressIndicator(
+              strokeWidth: 2, color: Colors.white38),
+        );
+      }
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: size,
+            height: size,
+            child: CircularProgressIndicator(
+              value: progress,
+              strokeWidth: 2,
+              color: const Color(0xFF1DB954),
+              backgroundColor: Colors.white12,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '${(progress * 100).round()} %',
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       );
     }
     if (showDownloadButton) {

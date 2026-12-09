@@ -179,19 +179,28 @@ class FakeDownloadWorker implements DownloadWorkerService {
 /// Attente de fin de telechargement pilotee par le test.
 class ManualWait {
   final pending = <Completer<DownloadJobStatus>>[];
+  final _listeners = <void Function(DownloadJobStatus)?>[];
 
-  Future<DownloadJobStatus> call(DownloadWorkerService worker, String jobId) {
+  Future<DownloadJobStatus> call(DownloadWorkerService worker, String jobId,
+      {void Function(DownloadJobStatus status)? onStatus}) {
     final c = Completer<DownloadJobStatus>();
     pending.add(c);
+    _listeners.add(onStatus);
     return c.future;
   }
 
-  void finish(DownloadJobState state) =>
-      pending.removeAt(0).complete(DownloadJobStatus(state: state));
+  /// Etat intermediaire renvoye par le worker pour le plus ancien
+  /// telechargement en cours.
+  void report(DownloadJobStatus status) => _listeners.first?.call(status);
+
+  void finish(DownloadJobState state) {
+    _listeners.removeAt(0);
+    pending.removeAt(0).complete(DownloadJobStatus(state: state));
+  }
 }
 
-Future<DownloadJobStatus> doneAtOnce(
-        DownloadWorkerService worker, String jobId) async =>
+Future<DownloadJobStatus> doneAtOnce(DownloadWorkerService worker, String jobId,
+        {void Function(DownloadJobStatus status)? onStatus}) async =>
     const DownloadJobStatus(state: DownloadJobState.done);
 
 /// Historique de recherche en memoire (le vrai ecrit un fichier).
