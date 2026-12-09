@@ -9,6 +9,12 @@ commit.
 
 ## [Non publié]
 
+### Corrigé
+- Menu Périphériques : quand la musique joue sur ton autre appareil (PC ou
+  téléphone), il est affiché comme appareil en cours de lecture, « Cet
+  appareil » n'est plus coché, et le bouton s'appelle « Écouter sur cet
+  appareil » (avant : « Reprendre ici (PC) », trompeur).
+
 ## [2.3.0] - 2026-11-02
 
 Écoute hors-ligne complète, sur Android et sur PC. Notes pour les amis :

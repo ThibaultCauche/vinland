@@ -224,13 +224,29 @@ void showDeviceMenu(BuildContext context) {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (state.isPersonalSyncParticipant && state.remoteTrack != null)
+            if (state.isPersonalSyncParticipant &&
+                state.remoteTrack != null) ...[
+              // La musique joue sur l'autre appareil (ex: le PC) : on le
+              // montre comme appareil actif, et on propose de la reprendre
+              // ICI. Avant : « Reprendre ici (PC) » se lisait « reprendre
+              // sur le PC » alors que ca ramenait la musique ici (retour
+              // de Thibault, 2026-12-09).
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
+                child: Text(
+                  'En cours de lecture sur',
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                ),
+              ),
               ListTile(
-                leading:
-                    const Icon(Icons.devices, color: Colors.white, size: 26),
+                leading: const Icon(Icons.speaker_group,
+                    color: Color(0xFF1DB954), size: 26),
                 title: Text(
-                  'Reprendre ici (${state.remoteDeviceName ?? 'autre appareil'})',
-                  style: const TextStyle(color: Colors.white, fontSize: 16),
+                  state.remoteDeviceName ?? 'Ton autre appareil',
+                  style: const TextStyle(
+                      color: Color(0xFF1DB954),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
                   '${state.remoteTrack!.title} - ${state.remoteTrack!.artist}',
@@ -238,14 +254,27 @@ void showDeviceMenu(BuildContext context) {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white54, fontSize: 13),
                 ),
+                minLeadingWidth: 24,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              ),
+              ListTile(
+                leading: Icon(thisDeviceIcon(), color: Colors.white, size: 26),
+                title: const Text(
+                  'Écouter sur cet appareil',
+                  style: TextStyle(color: Colors.white, fontSize: 16),
+                ),
+                subtitle: const Text(
+                  'La musique continue ici, là où elle en est',
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                ),
                 onTap: () {
                   Navigator.pop(ctx);
                   state.takeOverPersonalSync();
                 },
                 minLeadingWidth: 24,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              )
-            else if (state.isPersonalSyncHost &&
+              ),
+            ] else if (state.isPersonalSyncHost &&
                 state.connectedParticipantDeviceName != null)
               ListTile(
                 leading:
@@ -271,7 +300,15 @@ void showDeviceMenu(BuildContext context) {
                 contentPadding: EdgeInsets.symmetric(horizontal: 20),
               ),
             if (CastController.isSupportedPlatform)
-              CastDevicesSection(cast: state.cast),
+              CastDevicesSection(
+                cast: state.cast,
+                playingElsewhere: state.isPersonalSyncParticipant &&
+                    state.remoteTrack != null,
+                onPlayHere: () {
+                  Navigator.pop(ctx);
+                  state.takeOverPersonalSync();
+                },
+              ),
             const SizedBox(height: 8),
           ],
         ),
