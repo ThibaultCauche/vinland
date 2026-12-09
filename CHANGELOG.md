@@ -32,13 +32,9 @@ commit.
   recherche, les pages artiste, discographie, album à découvrir et titres
   manquants affichent désormais l'avancement sur la ligne du titre, comme
   les autres pages.
-
-### Corrigé
 - Les titres likés ou ajoutés depuis un autre appareil apparaissent sans
   relancer l'app : synchro au retour au premier plan, et toutes les
   5 minutes sur PC tant que l'app reste ouverte.
-
-### Corrigé
 - Menu Périphériques : quand la musique joue sur ton autre appareil (PC ou
   téléphone), il est affiché comme appareil en cours de lecture, « Cet
   appareil » n'est plus coché, et le bouton s'appelle « Écouter sur cet
