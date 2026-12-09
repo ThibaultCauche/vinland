@@ -524,6 +524,12 @@ class _Actions extends StatelessWidget {
           ),
         _ => const SizedBox.shrink(),
       },
+      if (share.status == TikTokShareStatus.needsInfo)
+        _button(
+          icon: Icons.refresh,
+          label: 'Relire la vidéo',
+          onPressed: () => controller.retry(share.id),
+        ),
       if (share.status == TikTokShareStatus.toConfirm ||
           share.status == TikTokShareStatus.failed)
         _button(

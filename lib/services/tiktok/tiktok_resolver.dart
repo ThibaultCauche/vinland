@@ -44,7 +44,9 @@ class TikTokResolver {
     } catch (e) {
       debugPrint('[TikTok] page illisible: $e');
     }
-    if (fromPage != null && fromPage.musicTitle.isNotEmpty) return fromPage;
+    if (fromPage != null && fromPage.musicTitle.isNotEmpty) {
+      return _withRealSong(fromPage);
+    }
 
     final fromOEmbed = await _oEmbed(finalUrl);
     if (fromPage == null) {
@@ -68,6 +70,58 @@ class TikTokResolver {
       thumbnailUrl: fromPage.thumbnailUrl ?? fromOEmbed?.thumbnailUrl,
       isOriginalSound: fromPage.isOriginalSound,
     );
+  }
+
+  /// TikTok nomme souvent le son « son original » alors qu'il a reconnu
+  /// le vrai morceau (affiche sur la page du son dans l'app) : on va
+  /// chercher son titre chez Apple Music, ou a defaut Spotify.
+  Future<TikTokVideoInfo> _withRealSong(TikTokVideoInfo info) async {
+    if (info.hasMusic && info.appleMusicId == null) return info;
+    final apple = info.appleMusicId;
+    if (apple != null) {
+      for (final country in const ['fr', 'us']) {
+        final song = await _iTunes(apple, country);
+        if (song != null) {
+          return info.withMusic(title: song.$1, artist: song.$2);
+        }
+      }
+    }
+    final spotify = info.spotifyTrackId;
+    if (spotify != null && !info.hasMusic) {
+      final title = await _spotifyTitle(spotify);
+      // Titre seul : l'artiste reste a completer, mais le formulaire
+      // arrive deja pre-rempli.
+      if (title != null) return info.withMusic(title: title, artist: '');
+    }
+    return info;
+  }
+
+  Future<(String, String)?> _iTunes(String id, String country) async {
+    try {
+      final uri = Uri.https(
+          'itunes.apple.com', '/lookup', {'id': id, 'country': country});
+      final response =
+          await _client.get(uri).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return null;
+      return parseITunesLookup(response.body);
+    } catch (e) {
+      debugPrint('[TikTok] Apple Music indisponible: $e');
+      return null;
+    }
+  }
+
+  Future<String?> _spotifyTitle(String trackId) async {
+    try {
+      final uri = Uri.https('open.spotify.com', '/oembed',
+          {'url': 'https://open.spotify.com/track/$trackId'});
+      final response =
+          await _client.get(uri).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return null;
+      return parseSpotifyOEmbedTitle(response.body);
+    } catch (e) {
+      debugPrint('[TikTok] Spotify indisponible: $e');
+      return null;
+    }
   }
 
   Future<TikTokVideoInfo?> _oEmbed(Uri videoUrl) async {

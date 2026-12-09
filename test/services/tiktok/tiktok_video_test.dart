@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:vinland/services/tiktok/tiktok_resolver.dart';
 import 'package:vinland/services/tiktok/tiktok_video.dart';
 
 String _page(Map<String, dynamic> itemStruct) {
@@ -117,5 +120,96 @@ void main() {
     expect(info.videoId, '42');
     expect(info.musicTitle, isEmpty);
     expect(parseTikTokOEmbed('pas du json'), isNull);
+  });
+
+  group('morceau reconnu par TikTok derriere un « son original »', () {
+    final page = _page({
+      'id': '1',
+      'desc': 'republie discrètement',
+      'author': {'uniqueId': 'fsaintclovis'},
+      'music': {
+        'title': 'original sound',
+        'authorName': 'tiff',
+        'original': true,
+        'tt2dsp': {
+          'tt_to_dsp_song_infos': [
+            {'Platform': 1, 'SongId': '1196431693'},
+            {'Platform': 3, 'SongId': '0pDm4yIa48J2C8pEP7XWJO'},
+          ],
+        },
+      },
+    });
+
+    test('lit les ids Apple Music et Spotify', () {
+      final info = parseTikTokPage(page)!;
+      expect(info.isOriginalSound, isTrue);
+      expect(info.appleMusicId, '1196431693');
+      expect(info.spotifyTrackId, '0pDm4yIa48J2C8pEP7XWJO');
+    });
+
+    test('le resolveur va chercher le vrai titre chez Apple Music', () async {
+      final requested = <Uri>[];
+      final client = MockClient((request) async {
+        requested.add(request.url);
+        if (request.url.host == 'itunes.apple.com') {
+          return http.Response(
+              jsonEncode({
+                'resultCount': 1,
+                'results': [
+                  {
+                    'trackName': 'What the Hell',
+                    'artistName': 'Avril Lavigne',
+                  },
+                ],
+              }),
+              200);
+        }
+        return http.Response(page, 200,
+            headers: {'content-type': 'text/html; charset=utf-8'});
+      });
+      final info = await TikTokResolver(client: client)
+          .resolve(Uri.parse('https://vm.tiktok.com/ZMabc/'));
+      expect(info!.musicTitle, 'What the Hell');
+      expect(info.musicArtist, 'Avril Lavigne');
+      expect(info.isOriginalSound, isFalse);
+      expect(info.hasMusic, isTrue);
+      expect(info.author, 'fsaintclovis');
+      expect(requested.any((u) => u.queryParameters['id'] == '1196431693'),
+          isTrue);
+    });
+
+    test('sans Apple Music : titre Spotify, artiste a completer', () async {
+      final client = MockClient((request) async {
+        if (request.url.host == 'itunes.apple.com') {
+          return http.Response('{"resultCount":0,"results":[]}', 200);
+        }
+        if (request.url.host == 'open.spotify.com') {
+          return http.Response('{"title":"What the Hell"}', 200);
+        }
+        return http.Response(page, 200,
+            headers: {'content-type': 'text/html; charset=utf-8'});
+      });
+      final info = await TikTokResolver(client: client)
+          .resolve(Uri.parse('https://vm.tiktok.com/ZMabc/'));
+      expect(info!.musicTitle, 'What the Hell');
+      expect(info.musicArtist, isEmpty);
+      expect(info.isOriginalSound, isFalse);
+    });
+
+    test('vrai son original (pas de tt2dsp) : reste a completer', () async {
+      final original = _page({
+        'music': {'title': 'son original - dj', 'authorName': 'dj'},
+      });
+      final client = MockClient((request) async => http.Response(original, 200,
+          headers: {'content-type': 'text/html; charset=utf-8'}));
+      final info = await TikTokResolver(client: client)
+          .resolve(Uri.parse('https://vm.tiktok.com/ZMabc/'));
+      expect(info!.isOriginalSound, isTrue);
+    });
+  });
+
+  test('parseITunesLookup', () {
+    expect(parseITunesLookup('{"results":[]}'), isNull);
+    expect(parseITunesLookup('pas du json'), isNull);
   });
 }

@@ -244,6 +244,18 @@ class TikTokShareController extends ChangeNotifier {
   Future<void> retry(String id) async {
     final share = byId(id);
     if (share == null) return;
+    if (share.status == TikTokShareStatus.needsInfo) {
+      // Relit la video depuis le debut (TikTok a pu reconnaitre le morceau
+      // depuis, ou une version precedente de l'app lisait mal la page).
+      share
+        ..caption = ''
+        ..author = ''
+        ..thumbnailUrl = null
+        ..musicTitle = ''
+        ..musicArtist = ''
+        ..isOriginalSound = false
+        ..candidate = null;
+    }
     share
       ..status = TikTokShareStatus.analyzing
       ..message = null
@@ -324,7 +336,9 @@ class TikTokShareController extends ChangeNotifier {
         ..status = TikTokShareStatus.needsInfo
         ..message = share.isOriginalSound
             ? 'Son original : TikTok ne donne pas le vrai titre.'
-            : 'TikTok n\'a pas donné le nom de la musique.';
+            : share.musicTitle.isNotEmpty
+                ? 'Titre trouvé, il manque l\'artiste.'
+                : 'TikTok n\'a pas donné le nom de la musique.';
       return;
     }
 

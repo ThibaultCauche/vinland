@@ -288,4 +288,33 @@ void main() {
     expect(c.shares, isEmpty);
     expect(store.saved['thibault'], isEmpty);
   });
+
+  test('a completer : « Relire la video » relit la page depuis le debut',
+      () async {
+    videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+        caption: 'x', musicTitle: 'son original - dj', isOriginalSound: true);
+    library.owned['The Weeknd|Blinding Lights'] = 't1';
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.needsInfo);
+
+    videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+        musicTitle: 'Blinding Lights', musicArtist: 'The Weeknd');
+    await c.retry(c.shares.single.id);
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.liked);
+  });
+
+  test('titre connu sans artiste : message adapte', () async {
+    videos['https://vm.tiktok.com/ZMabc/'] =
+        const TikTokVideoInfo(musicTitle: 'What the Hell');
+    final c = build();
+    await settle();
+    await c.addFromText(_link);
+    await settle();
+    expect(c.shares.single.status, TikTokShareStatus.needsInfo);
+    expect(c.shares.single.message, contains('artiste'));
+  });
 }

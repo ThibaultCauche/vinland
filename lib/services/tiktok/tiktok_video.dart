@@ -11,6 +11,8 @@ class TikTokVideoInfo {
     this.musicTitle = '',
     this.musicArtist = '',
     this.isOriginalSound = false,
+    this.appleMusicId,
+    this.spotifyTrackId,
   });
 
   final String? videoId;
@@ -23,6 +25,30 @@ class TikTokVideoInfo {
   /// « son original - pseudo » : TikTok ne connait pas le vrai titre (remix,
   /// extrait accelere, voix par-dessus...). Il faudra le corriger a la main.
   final bool isOriginalSound;
+
+  /// Morceau reconnu par TikTok sur Apple Music / Spotify (bloc "tt2dsp"
+  /// de la page), y compris quand le son s'appelle « son original » : un
+  /// createur qui reprend un vrai morceau le publie souvent ainsi. C'est la
+  /// que se trouve le vrai titre que TikTok affiche sur la page du son.
+  final String? appleMusicId;
+  final String? spotifyTrackId;
+
+  /// Copie avec le vrai titre et l'artiste (trouves via [appleMusicId]...).
+  TikTokVideoInfo withMusic({
+    required String title,
+    required String artist,
+  }) =>
+      TikTokVideoInfo(
+        videoId: videoId,
+        caption: caption,
+        author: author,
+        thumbnailUrl: thumbnailUrl,
+        musicTitle: title,
+        musicArtist: artist,
+        isOriginalSound: false,
+        appleMusicId: appleMusicId,
+        spotifyTrackId: spotifyTrackId,
+      );
 
   /// Assez d'infos pour chercher le morceau.
   bool get hasMusic =>
@@ -129,6 +155,7 @@ TikTokVideoInfo _infoFromItem(Map<String, dynamic> item) {
   final original =
       music['original'] == true || looksLikeOriginalSound(musicTitle);
   final thumb = _str(video['cover'] ?? video['originCover']);
+  final (apple, spotify) = _dspSongIds(music['tt2dsp']);
   return TikTokVideoInfo(
     videoId: _str(item['id']).isEmpty ? null : _str(item['id']),
     caption: _str(item['desc']),
@@ -137,7 +164,62 @@ TikTokVideoInfo _infoFromItem(Map<String, dynamic> item) {
     musicTitle: musicTitle,
     musicArtist: musicArtist,
     isOriginalSound: original,
+    appleMusicId: apple,
+    spotifyTrackId: spotify,
   );
+}
+
+/// Ids Apple Music (Platform 1) et Spotify (Platform 3) du morceau reconnu
+/// par TikTok, dans music.tt2dsp.tt_to_dsp_song_infos.
+(String?, String?) _dspSongIds(Object? tt2dsp) {
+  if (tt2dsp is! Map) return (null, null);
+  final infos = tt2dsp['tt_to_dsp_song_infos'];
+  if (infos is! List) return (null, null);
+  String? apple;
+  String? spotify;
+  for (final info in infos.whereType<Map>()) {
+    final id = _str(info['SongId']);
+    if (id.isEmpty) continue;
+    switch (info['Platform']) {
+      case 1:
+        apple ??= id;
+      case 3:
+        spotify ??= id;
+    }
+  }
+  return (apple, spotify);
+}
+
+/// Titre et artiste d'un morceau Apple Music, depuis la reponse de l'API
+/// publique iTunes (`itunes.apple.com/lookup?id=...`).
+(String, String)? parseITunesLookup(String body) {
+  try {
+    final json = jsonDecode(body);
+    if (json is! Map) return null;
+    final results = json['results'];
+    if (results is! List) return null;
+    for (final r in results.whereType<Map>()) {
+      final title = _str(r['trackName']);
+      final artist = _str(r['artistName']);
+      if (title.isNotEmpty && artist.isNotEmpty) return (title, artist);
+    }
+    return null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Titre d'un morceau Spotify, depuis son oEmbed public (pas d'artiste
+/// fiable dedans : il faudra le completer).
+String? parseSpotifyOEmbedTitle(String body) {
+  try {
+    final json = jsonDecode(body);
+    if (json is! Map) return null;
+    final title = _str(json['title']);
+    return title.isEmpty ? null : title;
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Repli quand la page ne se lit pas : l'API oEmbed officielle de TikTok
