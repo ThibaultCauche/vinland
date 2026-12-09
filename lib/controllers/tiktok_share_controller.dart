@@ -31,6 +31,12 @@ abstract class TikTokLibrary implements Listenable {
 typedef TikTokCandidateSearch = Future<TikTokCandidate?> Function(
     String artist, String title);
 
+/// Cherche, d'apres la legende, un morceau du createur de la video
+/// (artiste qui presente son propre titre). [artists] : noms possibles du
+/// createur (nom affiche, pseudo).
+typedef TikTokCaptionSearch = Future<TikTokCandidate?> Function(
+    List<String> artists, String caption);
+
 /// Lit les infos d'une video a partir de son lien (TikTokResolver en vrai).
 typedef TikTokVideoLookup = Future<TikTokVideoInfo?> Function(Uri url);
 
@@ -96,6 +102,7 @@ class TikTokShareController extends ChangeNotifier {
     required TikTokLibrary library,
     required TikTokVideoLookup lookup,
     required TikTokCandidateSearch searchCandidate,
+    TikTokCaptionSearch? searchFromCaption,
     required DownloadWorkerService worker,
     required TikTokShareStore store,
     TikTokDownloadWait? wait,
@@ -103,6 +110,7 @@ class TikTokShareController extends ChangeNotifier {
   })  : _library = library,
         _lookup = lookup,
         _searchCandidate = searchCandidate,
+        _searchFromCaption = searchFromCaption ?? ((_, __) async => null),
         _worker = worker,
         _store = store,
         _wait = wait ?? ((w, jobId) => w.waitForCompletion(jobId)),
@@ -114,6 +122,7 @@ class TikTokShareController extends ChangeNotifier {
   final TikTokLibrary _library;
   final TikTokVideoLookup _lookup;
   final TikTokCandidateSearch _searchCandidate;
+  final TikTokCaptionSearch _searchFromCaption;
   final DownloadWorkerService _worker;
   final TikTokShareStore _store;
   final TikTokDownloadWait _wait;
@@ -232,7 +241,9 @@ class TikTokShareController extends ChangeNotifier {
       ..musicArtist = artist.trim()
       ..musicTitle = title.trim()
       ..isOriginalSound = false
+      ..recognizedByTikTok = false
       ..candidate = null
+      ..alternative = null
       ..message = null
       ..status = TikTokShareStatus.analyzing;
     _changed();
@@ -254,7 +265,9 @@ class TikTokShareController extends ChangeNotifier {
         ..musicTitle = ''
         ..musicArtist = ''
         ..isOriginalSound = false
-        ..candidate = null;
+        ..recognizedByTikTok = false
+        ..candidate = null
+        ..alternative = null;
     }
     share
       ..status = TikTokShareStatus.analyzing
@@ -325,7 +338,9 @@ class TikTokShareController extends ChangeNotifier {
         ..thumbnailUrl = info.thumbnailUrl
         ..musicTitle = info.musicTitle
         ..musicArtist = info.musicArtist
-        ..isOriginalSound = info.isOriginalSound;
+        ..isOriginalSound = info.isOriginalSound
+        ..authorNickname = info.authorNickname
+        ..recognizedByTikTok = info.recognizedByTikTok;
       _changed();
     }
 
@@ -344,9 +359,13 @@ class TikTokShareController extends ChangeNotifier {
 
     final artist = share.musicArtist;
     final title = share.musicTitle;
+    // Son devine par TikTok alors que le createur annonce son propre
+    // morceau : on ne like rien avant d'avoir lu la legende.
+    final doubtful =
+        share.recognizedByTikTok && _announcesOwnSong(share.caption);
     final owned = await _library.findTrack(artist, title);
     if (!_stillHere(share)) return;
-    if (owned != null) {
+    if (owned != null && !doubtful) {
       await _markLiked(share, owned, '$title – $artist');
       return;
     }
@@ -367,6 +386,24 @@ class TikTokShareController extends ChangeNotifier {
       }
     }
 
+    final proposal = candidate ?? TikTokCandidate(title: title, artist: artist);
+
+    // Le createur presente peut-etre son propre morceau dans la legende
+    // (« mon nouveau single Trop tard ») alors que TikTok a rattache la
+    // video a un autre son (l'instru, un sample...).
+    final alternative = await _captionAlternative(share, proposal);
+    if (!_stillHere(share)) return;
+    if (alternative != null && _announcesOwnSong(share.caption)) {
+      final ownedAlt =
+          await _library.findTrack(alternative.artist, alternative.title);
+      if (!_stillHere(share)) return;
+      if (ownedAlt != null) {
+        await _markLiked(
+            share, ownedAlt, '${alternative.title} – ${alternative.artist}');
+        return;
+      }
+    }
+
     if (!_worker.isConfigured) {
       share
         ..status = TikTokShareStatus.failed
@@ -374,12 +411,60 @@ class TikTokShareController extends ChangeNotifier {
             'pas configuré sur cet appareil.';
       return;
     }
+    // « nouveau single », « mon son »... : la legende passe en premier.
+    final captionFirst =
+        alternative != null && _announcesOwnSong(share.caption);
     share
-      ..candidate = candidate ?? TikTokCandidate(title: title, artist: artist)
+      ..candidate = captionFirst ? alternative : proposal
+      ..alternative = captionFirst ? proposal : alternative
       ..status = TikTokShareStatus.toConfirm
-      ..message = candidate == null
+      ..message = candidate == null && !captionFirst
           ? 'Pas trouvé sur Deezer : vérifie le nom avant de télécharger.'
-          : null;
+          : share.recognizedByTikTok && !captionFirst
+              ? 'Morceau deviné par TikTok : vérifie que c\'est le bon.'
+              : null;
+  }
+
+  static final _ownSongPattern = RegExp(
+    r'(nouveau|nouvelle|new|mon|ma|notre)\s+(single|son|titre|morceau|'
+    r'clip|track|song|chanson|album|ep|projet|musique|sortie)|'
+    r'dispo partout|out now',
+    caseSensitive: false,
+  );
+
+  static bool _announcesOwnSong(String caption) =>
+      _ownSongPattern.hasMatch(caption);
+
+  Future<TikTokCandidate?> _captionAlternative(
+      TikTokShare share, TikTokCandidate proposal) async {
+    if (share.caption.trim().isEmpty) return null;
+    final artists = {share.authorNickname.trim(), share.author.trim()}
+        .where((a) => a.isNotEmpty)
+        .toList();
+    if (artists.isEmpty) return null;
+    final found = await _searchFromCaption(artists, share.caption);
+    if (found == null || found.sameSongAs(proposal)) return null;
+    return found;
+  }
+
+  /// Garde l'autre proposition (« D'apres la description ») a la place de
+  /// celle du son TikTok, ou inversement.
+  Future<void> swapCandidate(String id) async {
+    final share = byId(id);
+    final other = share?.alternative;
+    if (share == null || other == null) return;
+    share
+      ..alternative = share.candidate
+      ..candidate = other
+      ..message = null;
+    // Peut-etre deja dans la bibliotheque : alors on like directement.
+    final owned = await _library.findTrack(other.artist, other.title);
+    if (!_stillHere(share)) return;
+    if (owned != null) {
+      await _markLiked(share, owned, '${other.title} – ${other.artist}');
+    }
+    _changed();
+    await _save();
   }
 
   /// Rien lu de la video pour l'instant (ni son, ni legende).

@@ -232,6 +232,8 @@ Future<void> main() async {
       lookup: TikTokResolver().resolve,
       searchCandidate: (artist, title) =>
           deezerCandidate(discovery, artist, title),
+      searchFromCaption: (artists, caption) =>
+          deezerCaptionCandidate(discovery, artists, caption),
       worker: DownloadWorkerService(),
       store: FileTikTokShareStore(() async {
         final root = await getApplicationSupportDirectory();

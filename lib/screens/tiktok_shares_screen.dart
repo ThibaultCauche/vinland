@@ -277,6 +277,18 @@ class _ShareCard extends StatelessWidget {
                 if (share.status == TikTokShareStatus.toConfirm &&
                     share.candidate != null)
                   _CandidateTile(candidate: share.candidate!),
+                if (share.status == TikTokShareStatus.toConfirm &&
+                    share.alternative != null) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('Ou peut-être :',
+                        style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  ),
+                  _CandidateTile(
+                    candidate: share.alternative!,
+                    onChoose: () => controller.swapCandidate(share.id),
+                  ),
+                ],
                 _Actions(share: share, controller: controller),
               ],
             ),
@@ -433,9 +445,12 @@ class _StatusLine extends StatelessWidget {
 }
 
 class _CandidateTile extends StatelessWidget {
-  const _CandidateTile({required this.candidate});
+  const _CandidateTile({required this.candidate, this.onChoose});
 
   final TikTokCandidate candidate;
+
+  /// Pour l'autre proposition : la choisir a la place de la premiere.
+  final VoidCallback? onChoose;
 
   @override
   Widget build(BuildContext context) {
@@ -484,6 +499,11 @@ class _CandidateTile extends StatelessWidget {
               ],
             ),
           ),
+          if (onChoose != null)
+            TextButton(
+              onPressed: onChoose,
+              child: const Text('Choisir'),
+            ),
         ],
       ),
     );

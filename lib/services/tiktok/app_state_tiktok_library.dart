@@ -6,6 +6,7 @@ import '../../models/track.dart';
 import '../../providers/app_state.dart';
 import '../discovery_service.dart';
 import '../matching_service.dart';
+import 'tiktok_video.dart';
 import '../music_service.dart';
 
 /// Branche le partage TikTok sur la vraie bibliotheque (AppState).
@@ -88,4 +89,37 @@ Future<TikTokCandidate?> deezerCandidate(
     debugPrint('[TikTok] recherche Deezer en echec: $e');
     return null;
   }
+}
+
+/// Morceau du createur de la video cite dans la legende, cherche sur
+/// Deezer avec « createur + legende » : seuls comptent les resultats dont
+/// l'artiste est bien le createur et dont le titre apparait dans la
+/// legende.
+Future<TikTokCandidate?> deezerCaptionCandidate(
+    DiscoveryService discovery, List<String> artists, String caption) async {
+  final words = captionSearchText(caption);
+  if (words.isEmpty) return null;
+  final normalizedCaption = MatchingService.normalize(caption);
+  try {
+    for (final artist in artists) {
+      final results = await discovery.searchTracks('$artist $words', limit: 10);
+      final best = results.where((t) {
+        if (!MatchingService.artistsMatch(t.artistName, artist)) return false;
+        final title =
+            MatchingService.normalize(MatchingService.coreTitle(t.title));
+        return title.isNotEmpty && normalizedCaption.contains(title);
+      }).firstOrNull;
+      if (best != null) {
+        return TikTokCandidate(
+          title: best.title,
+          artist: best.artistName,
+          album: best.albumName == 'Inconnu' ? null : best.albumName,
+          coverUrl: best.coverUrl,
+        );
+      }
+    }
+  } catch (e) {
+    debugPrint('[TikTok] recherche d\'apres la legende en echec: $e');
+  }
+  return null;
 }

@@ -212,4 +212,20 @@ void main() {
     expect(parseITunesLookup('{"results":[]}'), isNull);
     expect(parseITunesLookup('pas du json'), isNull);
   });
+
+  test('captionSearchText retire hashtags, mentions et emojis', () {
+    expect(
+        captionSearchText(
+            'Mon nouveau single « Trop tard » 🔥 @label #fyp #rap'),
+        'Mon nouveau single Trop tard');
+  });
+
+  test('le nom affiche du createur est lu', () {
+    final info = parseTikTokPage(_page({
+      'author': {'uniqueId': 'vink_officiel', 'nickname': 'Vink'},
+      'music': {'title': 'x', 'authorName': 'y'},
+    }))!;
+    expect(info.authorNickname, 'Vink');
+    expect(info.author, 'vink_officiel');
+  });
 }

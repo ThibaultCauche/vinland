@@ -64,12 +64,20 @@ void main() {
   late Map<String, TikTokVideoInfo?> videos;
   late Map<String, TikTokCandidate?> deezer;
   late List<String> notices;
+  late Map<String, TikTokCandidate> byCaption;
 
   TikTokShareController build() {
     final c = TikTokShareController(
       library: library,
       lookup: (url) async => videos[url.toString()],
       searchCandidate: (artist, title) async => deezer['$artist|$title'],
+      searchFromCaption: (artists, caption) async {
+        for (final a in artists) {
+          final found = byCaption[a];
+          if (found != null) return found;
+        }
+        return null;
+      },
       worker: worker,
       store: store,
       wait: wait.call,
@@ -95,6 +103,7 @@ void main() {
       ),
     };
     deezer = {};
+    byCaption = {};
   });
 
   test('morceau deja dans la bibliotheque : like direct, rien a telecharger',
@@ -316,5 +325,94 @@ void main() {
     await settle();
     expect(c.shares.single.status, TikTokShareStatus.needsInfo);
     expect(c.shares.single.message, contains('artiste'));
+  });
+
+  group('createur qui presente son propre morceau', () {
+    const kandelan = TikTokCandidate(title: 'Kandelan', artist: 'Lucid Monday');
+    const tropTard = TikTokCandidate(title: 'Trop tard', artist: 'Vink');
+
+    setUp(() {
+      videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+        caption: 'Mon nouveau single Trop tard est dispo 🔥',
+        author: 'vink_officiel',
+        authorNickname: 'Vink',
+        musicTitle: 'Kandelan',
+        musicArtist: 'Lucid Monday',
+        recognizedByTikTok: true,
+      );
+      deezer['Lucid Monday|Kandelan'] = kandelan;
+      byCaption['Vink'] = tropTard;
+    });
+
+    test('la legende passe en premier, le son TikTok en second', () async {
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+
+      final share = c.shares.single;
+      expect(share.status, TikTokShareStatus.toConfirm);
+      expect(share.candidate!.title, 'Trop tard');
+      expect(share.alternative!.title, 'Kandelan');
+      expect(worker.requests, isEmpty);
+
+      await c.swapCandidate(share.id);
+      expect(share.candidate!.title, 'Kandelan');
+      expect(share.alternative!.title, 'Trop tard');
+    });
+
+    test('jamais de like du son devine par TikTok avant la legende', () async {
+      library.owned['Lucid Monday|Kandelan'] = 'k1';
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      expect(library.liked, isEmpty);
+      expect(c.shares.single.status, TikTokShareStatus.toConfirm);
+    });
+
+    test('morceau de la legende deja possede : like direct', () async {
+      library.owned['Vink|Trop tard'] = 'v1';
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      expect(c.shares.single.status, TikTokShareStatus.liked);
+      expect(library.liked, {'v1'});
+    });
+
+    test('legende sans annonce : le son TikTok reste en premier', () async {
+      videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+        caption: 'Trop tard pour regretter',
+        authorNickname: 'Vink',
+        musicTitle: 'Kandelan',
+        musicArtist: 'Lucid Monday',
+        recognizedByTikTok: true,
+      );
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      final share = c.shares.single;
+      expect(share.candidate!.title, 'Kandelan');
+      expect(share.alternative!.title, 'Trop tard');
+      expect(share.message, contains('deviné par TikTok'));
+    });
+
+    test('choisir l autre proposition deja possedee la like', () async {
+      videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+        caption: 'Trop tard pour regretter',
+        authorNickname: 'Vink',
+        musicTitle: 'Kandelan',
+        musicArtist: 'Lucid Monday',
+      );
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      library.owned['Vink|Trop tard'] = 'v1';
+      await c.swapCandidate(c.shares.single.id);
+      expect(c.shares.single.status, TikTokShareStatus.liked);
+    });
   });
 }

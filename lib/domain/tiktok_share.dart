@@ -41,6 +41,12 @@ class TikTokCandidate {
   final String? album;
   final String? coverUrl;
 
+  bool sameSongAs(TikTokCandidate other) =>
+      _norm(title) == _norm(other.title) &&
+      _norm(artist) == _norm(other.artist);
+
+  static String _norm(String s) => s.trim().toLowerCase();
+
   Map<String, dynamic> toJson() => {
         'title': title,
         'artist': artist,
@@ -76,6 +82,9 @@ class TikTokShare {
     this.musicArtist = '',
     this.isOriginalSound = false,
     this.candidate,
+    this.alternative,
+    this.authorNickname = '',
+    this.recognizedByTikTok = false,
     this.trackId,
     this.jobId,
     this.message,
@@ -96,6 +105,17 @@ class TikTokShare {
 
   /// Morceau propose au telechargement (statut toConfirm).
   TikTokCandidate? candidate;
+
+  /// Autre proposition, trouvee d'apres la legende quand le createur est
+  /// l'artiste (« mon nouveau single Trop tard ») : TikTok rattache parfois
+  /// la video a un autre morceau.
+  TikTokCandidate? alternative;
+
+  /// Nom affiche du createur de la video.
+  String authorNickname;
+
+  /// Morceau rapproche par TikTok d'un « son original » : a verifier.
+  bool recognizedByTikTok;
 
   /// Morceau de la bibliotheque une fois trouve ou telecharge.
   String? trackId;
@@ -119,6 +139,9 @@ class TikTokShare {
         'musicArtist': musicArtist,
         'isOriginalSound': isOriginalSound,
         if (candidate != null) 'candidate': candidate!.toJson(),
+        if (alternative != null) 'alternative': alternative!.toJson(),
+        if (authorNickname.isNotEmpty) 'authorNickname': authorNickname,
+        if (recognizedByTikTok) 'recognizedByTikTok': true,
         if (trackId != null) 'trackId': trackId,
         if (jobId != null) 'jobId': jobId,
         if (message != null) 'message': message,
@@ -146,6 +169,9 @@ class TikTokShare {
       musicArtist: json['musicArtist']?.toString() ?? '',
       isOriginalSound: json['isOriginalSound'] == true,
       candidate: TikTokCandidate.fromJson(json['candidate']),
+      alternative: TikTokCandidate.fromJson(json['alternative']),
+      authorNickname: json['authorNickname']?.toString() ?? '',
+      recognizedByTikTok: json['recognizedByTikTok'] == true,
       trackId: json['trackId']?.toString(),
       jobId: json['jobId']?.toString(),
       message: json['message']?.toString(),

@@ -13,7 +13,18 @@ class TikTokVideoInfo {
     this.isOriginalSound = false,
     this.appleMusicId,
     this.spotifyTrackId,
+    this.authorNickname = '',
+    this.recognizedByTikTok = false,
   });
+
+  /// Nom affiche du createur (« Vink »), plus proche d'un nom d'artiste
+  /// que son pseudo (@vink_officiel).
+  final String authorNickname;
+
+  /// Le son s'appelle « son original » et c'est TikTok qui l'a rapproche
+  /// d'un morceau : il se trompe parfois (ex: un artiste qui publie son
+  /// single pas encore sorti), a faire verifier.
+  final bool recognizedByTikTok;
 
   final String? videoId;
   final String caption;
@@ -48,6 +59,8 @@ class TikTokVideoInfo {
         isOriginalSound: false,
         appleMusicId: appleMusicId,
         spotifyTrackId: spotifyTrackId,
+        authorNickname: authorNickname,
+        recognizedByTikTok: isOriginalSound || recognizedByTikTok,
       );
 
   /// Assez d'infos pour chercher le morceau.
@@ -166,6 +179,7 @@ TikTokVideoInfo _infoFromItem(Map<String, dynamic> item) {
     isOriginalSound: original,
     appleMusicId: apple,
     spotifyTrackId: spotify,
+    authorNickname: author is Map ? _str(author['nickname']) : '',
   );
 }
 
@@ -235,9 +249,24 @@ TikTokVideoInfo? parseTikTokOEmbed(String body) {
       videoId: id.isEmpty ? null : id,
       caption: _str(json['title']),
       author: _str(json['author_unique_id'] ?? json['author_name']),
+      authorNickname: _str(json['author_name']),
       thumbnailUrl: thumb.isEmpty ? null : thumb,
     );
   } on FormatException {
     return null;
   }
+}
+
+/// Texte de recherche tire d'une legende TikTok : sans hashtags, mentions,
+/// liens ni emojis, limite aux premiers mots.
+String captionSearchText(String caption, {int maxWords = 8}) {
+  final cleaned = caption
+      .replaceAll(RegExp(r'https?://\S+'), ' ')
+      .replaceAll(RegExp(r'[#@]\S+'), ' ')
+      .replaceAll(RegExp(r"[^\p{L}\p{N}'’ ]", unicode: true), ' ')
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .take(maxWords)
+      .join(' ');
+  return cleaned;
 }

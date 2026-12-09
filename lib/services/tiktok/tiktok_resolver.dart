@@ -55,6 +55,7 @@ class TikTokResolver {
         videoId: fromOEmbed.videoId ?? tikTokVideoIdFromUrl(finalUrl),
         caption: fromOEmbed.caption,
         author: fromOEmbed.author,
+        authorNickname: fromOEmbed.authorNickname,
         thumbnailUrl: fromOEmbed.thumbnailUrl,
       );
     }
@@ -69,6 +70,9 @@ class TikTokResolver {
           : (fromOEmbed?.author ?? ''),
       thumbnailUrl: fromPage.thumbnailUrl ?? fromOEmbed?.thumbnailUrl,
       isOriginalSound: fromPage.isOriginalSound,
+      authorNickname: fromPage.authorNickname.isNotEmpty
+          ? fromPage.authorNickname
+          : (fromOEmbed?.authorNickname ?? ''),
     );
   }
 
