@@ -33,6 +33,11 @@ commit.
   manquants affichent désormais l'avancement sur la ligne du titre, comme
   les autres pages.
 
+### Corrigé
+- Les titres likés ou ajoutés depuis un autre appareil apparaissent sans
+  relancer l'app : synchro au retour au premier plan, et toutes les
+  5 minutes sur PC tant que l'app reste ouverte.
+
 ## [2.3.0] - 2026-11-02
 
 Écoute hors-ligne complète, sur Android et sur PC. Notes pour les amis :
