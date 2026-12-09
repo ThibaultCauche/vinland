@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../controllers/cast_controller.dart';
+import '../controllers/library_refresh_scheduler.dart';
 import '../controllers/jam_controller.dart';
 import '../controllers/jam_sync_settings.dart';
 import '../controllers/party_controller.dart';
@@ -623,7 +624,16 @@ class AppState extends ChangeNotifier
         // l'URL de serveur courante (voir SubsonicRefs) : rien a rafraichir,
         // un simple rebuild suffit.
         _notify();
-        unawaited(_performSync());
+        unawaited(_performSync().then((_) => _refreshScheduler.markSynced()));
+        // Minuteur sur PC seulement : l'app y reste ouverte des heures,
+        // souvent sans jamais perdre le focus. Sur telephone, le retour au
+        // premier plan suffit (pas de reseau en arriere-plan pour rien).
+        if (!kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.windows ||
+                defaultTargetPlatform == TargetPlatform.linux ||
+                defaultTargetPlatform == TargetPlatform.macOS)) {
+          _refreshScheduler.start();
+        }
         unawaited(loadPendingShares());
       } else {
         _notify();
@@ -647,6 +657,8 @@ class AppState extends ChangeNotifier
       if (_serverUnreachable) unawaited(_retryServer());
       unawaited(checkForUpdate());
       unawaited(loadPendingShares());
+      // Likes et titres ajoutes depuis un autre appareil pendant l'absence.
+      _refreshScheduler.onResumed();
       // Retour au premier plan : un autre appareil du compte joue peut-etre
       // deja, on reprend un sondage rapproche (voir startPersonalSyncPolling).
       if (!isJamActive && _navidrome.username != null) {
@@ -789,6 +801,7 @@ class AppState extends ChangeNotifier
   void dispose() {
     _isDisposed = true;
     _reconnectTimer?.cancel();
+    _refreshScheduler.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _notifyDebounce?.cancel();
     _nowPlayingHeartbeat?.cancel();
@@ -1472,6 +1485,19 @@ class AppState extends ChangeNotifier
   bool _serverUnreachable = false;
   bool get isServerUnreachable => _serverUnreachable;
   Timer? _reconnectTimer;
+
+  /// Synchro reguliere pendant que l'app reste ouverte (voir
+  /// LibraryRefreshScheduler) : likes et ajouts faits sur un autre
+  /// appareil.
+  late final LibraryRefreshScheduler _refreshScheduler =
+      LibraryRefreshScheduler(
+    refresh: _performSync,
+    canRefresh: () =>
+        !_isDisposed &&
+        !_isSyncing &&
+        !_serverUnreachable &&
+        _navidrome.isConnected,
+  );
   static const _reconnectInterval = Duration(seconds: 30);
 
   /// Seuls les titres telecharges sont jouables (voir isTrackAvailable).
