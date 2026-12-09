@@ -22,6 +22,16 @@ commit.
   Vinland (ou coller son lien dans « Corriger la musique ») télécharge le
   son depuis ce lien, après validation du titre et de l'artiste. Demande
   la mise à jour du service de téléchargement sur le NAS.
+- Pourcentage de téléchargement sur la ligne du titre (le cercle qui
+  tourne reste pour les titres en attente). Il est estimé d'après l'étape
+  en cours (recherche, téléchargement, rangement), et le vrai pourcentage
+  le remplacera dès que le service du NAS l'enverra.
+
+### Corrigé
+- Plus aucune grosse fenêtre de téléchargement qui bloque l'app : la
+  recherche, les pages artiste, discographie, album à découvrir et titres
+  manquants affichent désormais l'avancement sur la ligne du titre, comme
+  les autres pages.
 
 ### Corrigé
 - Menu Périphériques : quand la musique joue sur ton autre appareil (PC ou
