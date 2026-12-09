@@ -171,6 +171,7 @@ class DownloadWorkerService {
     required String artist,
     required String title,
     String? album,
+    String? url,
   }) async {
     if (!isConfigured) {
       debugPrint('[DownloadWorker] isConfigured=false, base URL vide');
@@ -190,6 +191,9 @@ class DownloadWorkerService {
               'artist': artist,
               'title': title,
               if (album != null) 'album': album,
+              // Lien YouTube / SoundCloud : le NAS telecharge ce lien
+              // (yt-dlp) au lieu de chercher le morceau par son nom.
+              if (url != null) 'url': url,
             }),
           )
           .timeout(const Duration(seconds: 15));

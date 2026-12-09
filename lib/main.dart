@@ -35,6 +35,7 @@ import 'services/media_kit_player_engine.dart';
 import 'services/deep_link_service.dart';
 import 'controllers/tiktok_share_controller.dart';
 import 'services/download_worker_service.dart';
+import 'services/tiktok/web_audio_link.dart';
 import 'services/tiktok/app_state_tiktok_library.dart';
 import 'services/tiktok/shared_text_inbox.dart';
 import 'services/tiktok/tiktok_resolver.dart';
@@ -235,6 +236,7 @@ Future<void> main() async {
       searchFromCaption: (artists, caption) =>
           deezerCaptionCandidate(discovery, artists, caption),
       worker: DownloadWorkerService(),
+      webLookup: WebAudioResolver().resolve,
       store: FileTikTokShareStore(() async {
         final root = await getApplicationSupportDirectory();
         return Directory(p.join(root.path, 'userdata'));

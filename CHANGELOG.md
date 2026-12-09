@@ -18,6 +18,10 @@ commit.
 - Page « Partagé à Vinland » (Bibliothèque sur téléphone, menu du profil
   sur PC) : les vidéos partagées, leur état, et un bouton pour coller un
   lien TikTok sur PC.
+- Sons absents de Deezer : partager une vidéo YouTube ou SoundCloud à
+  Vinland (ou coller son lien dans « Corriger la musique ») télécharge le
+  son depuis ce lien, après validation du titre et de l'artiste. Demande
+  la mise à jour du service de téléchargement sur le NAS.
 
 ## [2.3.0] - 2026-11-02
 

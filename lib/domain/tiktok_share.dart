@@ -34,12 +34,25 @@ class TikTokCandidate {
     required this.artist,
     this.album,
     this.coverUrl,
+    this.sourceUrl,
   });
 
   final String title;
   final String artist;
   final String? album;
   final String? coverUrl;
+
+  /// Lien YouTube ou SoundCloud a telecharger tel quel (son absent de
+  /// Deezer et de Spotify). Null : le NAS cherche le morceau par son nom.
+  final String? sourceUrl;
+
+  TikTokCandidate copyWith({String? title, String? artist}) => TikTokCandidate(
+        title: title ?? this.title,
+        artist: artist ?? this.artist,
+        album: album,
+        coverUrl: coverUrl,
+        sourceUrl: sourceUrl,
+      );
 
   bool sameSongAs(TikTokCandidate other) =>
       _norm(title) == _norm(other.title) &&
@@ -52,6 +65,7 @@ class TikTokCandidate {
         'artist': artist,
         if (album != null) 'album': album,
         if (coverUrl != null) 'coverUrl': coverUrl,
+        if (sourceUrl != null) 'sourceUrl': sourceUrl,
       };
 
   static TikTokCandidate? fromJson(Object? json) {
@@ -64,6 +78,7 @@ class TikTokCandidate {
       artist: artist,
       album: json['album']?.toString(),
       coverUrl: json['coverUrl']?.toString(),
+      sourceUrl: json['sourceUrl']?.toString(),
     );
   }
 }
@@ -88,6 +103,7 @@ class TikTokShare {
     this.trackId,
     this.jobId,
     this.message,
+    this.sourceUrl,
   });
 
   final String id;
@@ -127,6 +143,10 @@ class TikTokShare {
   /// Explication affichee sous la video (« Introuvable sur Deezer »...).
   String? message;
 
+  /// Lien YouTube ou SoundCloud d'ou telecharger le son : le lien partage
+  /// lui-meme, ou un lien colle dans « Corriger la musique ».
+  String? sourceUrl;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'url': url,
@@ -145,6 +165,7 @@ class TikTokShare {
         if (trackId != null) 'trackId': trackId,
         if (jobId != null) 'jobId': jobId,
         if (message != null) 'message': message,
+        if (sourceUrl != null) 'sourceUrl': sourceUrl,
       };
 
   static TikTokShare? fromJson(Object? json) {
@@ -175,6 +196,7 @@ class TikTokShare {
       trackId: json['trackId']?.toString(),
       jobId: json['jobId']?.toString(),
       message: json['message']?.toString(),
+      sourceUrl: json['sourceUrl']?.toString(),
     );
   }
 }

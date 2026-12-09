@@ -6,6 +6,7 @@ import 'package:vinland/controllers/tiktok_share_controller.dart';
 import 'package:vinland/domain/tiktok_share.dart';
 import 'package:vinland/services/download_worker_service.dart';
 import 'package:vinland/services/tiktok/tiktok_video.dart';
+import 'package:vinland/services/tiktok/web_audio_link.dart';
 
 import '../fakes/fake_screen_deps.dart';
 
@@ -65,6 +66,7 @@ void main() {
   late Map<String, TikTokCandidate?> deezer;
   late List<String> notices;
   late Map<String, TikTokCandidate> byCaption;
+  late Map<String, WebAudioInfo> webs;
 
   TikTokShareController build() {
     final c = TikTokShareController(
@@ -81,6 +83,7 @@ void main() {
       worker: worker,
       store: store,
       wait: wait.call,
+      webLookup: (url) async => webs[url.toString()],
     )..onNotice = notices.add;
     addTearDown(c.dispose);
     return c;
@@ -104,6 +107,16 @@ void main() {
     };
     deezer = {};
     byCaption = {};
+    webs = {
+      'https://www.youtube.com/watch?v=abcdefghijk': const WebAudioInfo(
+        url: 'https://www.youtube.com/watch?v=abcdefghijk',
+        source: WebAudioSource.youtube,
+        title: 'Nuit blanche',
+        artist: 'Petit Groupe',
+        channel: 'Petit Groupe',
+        thumbnailUrl: 'https://i.ytimg.com/vi/abcdefghijk/hq.jpg',
+      ),
+    };
   });
 
   test('morceau deja dans la bibliotheque : like direct, rien a telecharger',
@@ -445,6 +458,94 @@ void main() {
       expect(c.shares.single.status, TikTokShareStatus.toConfirm);
       expect(c.shares.single.candidate!.artist, 'Vink');
       expect(worker.requests, isEmpty);
+    });
+  });
+
+  group('liens YouTube / SoundCloud', () {
+    const yt = 'https://youtu.be/abcdefghijk?si=xyz';
+    const ytNormal = 'https://www.youtube.com/watch?v=abcdefghijk';
+
+    test('lien partage : proposition a valider, telechargee depuis le lien',
+        () async {
+      final c = build();
+      await settle();
+      expect(await c.addFromText(yt), isTrue);
+      await settle();
+
+      final share = c.shares.single;
+      expect(share.url, ytNormal);
+      expect(share.status, TikTokShareStatus.toConfirm);
+      expect(share.candidate!.title, 'Nuit blanche');
+      expect(share.candidate!.sourceUrl, ytNormal);
+      expect(worker.requests, isEmpty);
+
+      unawaited(c.confirm(share.id));
+      await settle();
+      expect(
+          worker.requests.single, 'Petit Groupe - Nuit blanche (sans album)');
+      expect(worker.urls.single, ytNormal);
+    });
+
+    test('deja dans la bibliotheque : like direct', () async {
+      library.owned['Petit Groupe|Nuit blanche'] = 't9';
+      final c = build();
+      await settle();
+      await c.addFromText(yt);
+      await settle();
+      expect(c.shares.single.status, TikTokShareStatus.liked);
+      expect(library.liked, {'t9'});
+    });
+
+    test('correction du titre : garde le lien', () async {
+      final c = build();
+      await settle();
+      await c.addFromText(yt);
+      await settle();
+      final id = c.shares.single.id;
+      await c.correct(id, artist: 'Petit Groupe', title: 'Nuit Blanche (live)');
+      await settle();
+      final share = c.byId(id)!;
+      expect(share.status, TikTokShareStatus.toConfirm);
+      expect(share.candidate!.title, 'Nuit Blanche (live)');
+      expect(share.candidate!.sourceUrl, ytNormal);
+    });
+
+    test('lien colle dans « Corriger » d\'une video TikTok', () async {
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      final id = c.shares.single.id;
+
+      final choice = await c.candidateFromLink('regarde $yt');
+      expect(choice!.sourceUrl, ytNormal);
+      await c.chooseCandidate(id, choice);
+      unawaited(c.confirm(id));
+      await settle();
+      expect(worker.urls.single, ytNormal);
+
+      // Une correction a la main ensuite garde le lien.
+      wait.finish(DownloadJobState.failed);
+      await settle();
+      await c.correct(id, artist: 'Autre', title: 'Nom');
+      await settle();
+      expect(c.byId(id)!.candidate!.sourceUrl, ytNormal);
+    });
+
+    test('lien illisible : echec explique', () async {
+      final c = build();
+      await settle();
+      await c.addFromText('https://soundcloud.com/inconnu/son');
+      await settle();
+      final share = c.shares.single;
+      expect(share.status, TikTokShareStatus.failed);
+      expect(share.message, contains('lien'));
+    });
+
+    test('texte sans lien reconnu : refuse', () async {
+      final c = build();
+      await settle();
+      expect(await c.addFromText('https://example.com/x'), isFalse);
     });
   });
 }

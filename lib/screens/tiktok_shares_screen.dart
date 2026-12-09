@@ -12,6 +12,7 @@ import '../providers/app_state.dart';
 import '../services/discovery_service.dart';
 import '../services/tiktok/shared_text_inbox.dart';
 import '../services/tiktok/tiktok_video.dart';
+import '../services/tiktok/web_audio_link.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_bar_safe_area.dart';
 import '../widgets/bottom_bar_reserve.dart';
@@ -46,7 +47,7 @@ class TikTokSharesScreen extends StatelessWidget {
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
-            tooltip: 'Coller un lien TikTok',
+            tooltip: 'Coller un lien (TikTok, YouTube, SoundCloud)',
             icon: const Icon(Icons.add_link, color: Colors.white),
             onPressed: () => _pasteLink(context),
           ),
@@ -90,20 +91,23 @@ Future<void> _pasteLink(BuildContext context) async {
   final clip = await Clipboard.getData(Clipboard.kTextPlain);
   final clipText = clip?.text ?? '';
   final field = TextEditingController(
-      text: extractTikTokUrl(clipText) != null ? clipText.trim() : '');
+      text: extractTikTokUrl(clipText) != null ||
+              extractWebAudioUrl(clipText) != null
+          ? clipText.trim()
+          : '');
   if (!context.mounted) return;
   final text = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: const Color(0xFF1E1E1E),
-      title: const Text('Ajouter une vidéo TikTok',
-          style: TextStyle(color: Colors.white)),
+      title:
+          const Text('Ajouter un lien', style: TextStyle(color: Colors.white)),
       content: TextField(
         controller: field,
         autofocus: true,
         style: const TextStyle(color: Colors.white),
         decoration: const InputDecoration(
-          hintText: 'https://vm.tiktok.com/…',
+          hintText: 'Lien TikTok, YouTube ou SoundCloud',
           hintStyle: TextStyle(color: Colors.white38),
         ),
         onSubmitted: (v) => Navigator.pop(ctx, v),
@@ -125,7 +129,7 @@ Future<void> _pasteLink(BuildContext context) async {
   final ok = await controller.addFromText(text);
   if (!ok && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text("Ce n'est pas un lien TikTok."),
+      content: Text("Ce n'est pas un lien TikTok, YouTube ou SoundCloud."),
       backgroundColor: Color(0xFF2A2A2A),
     ));
   }
@@ -319,7 +323,11 @@ class _Summary extends StatelessWidget {
           ? share.musicTitle
           : '${share.musicTitle} – ${share.musicArtist}';
     } else if (share.status == TikTokShareStatus.analyzing) {
-      music = 'Vidéo TikTok';
+      music = switch (webAudioSourceOf(Uri.tryParse(share.url) ?? Uri())) {
+        WebAudioSource.youtube => 'Lien YouTube',
+        WebAudioSource.soundcloud => 'Lien SoundCloud',
+        null => 'Vidéo TikTok',
+      };
     } else {
       music = 'Musique inconnue';
     }
@@ -449,6 +457,14 @@ class _CandidateTile extends StatelessWidget {
                 ),
               ),
             ),
+            if (candidate.sourceUrl != null)
+              const Padding(
+                padding: EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: 'Téléchargé depuis le lien',
+                  child: Icon(Icons.link, color: Colors.white38, size: 16),
+                ),
+              ),
             Icon(
               selected ? Icons.radio_button_checked : Icons.radio_button_off,
               color: selected ? _green : Colors.white38,
@@ -576,8 +592,9 @@ Future<void> _pickMusic(BuildContext context, TikTokShareController controller,
     TikTokShare share) async {
   final discovery = context.read<DiscoveryService>();
   final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-  final fromClipboard =
-      clip.trim().isNotEmpty && !RegExp(r'https?://').hasMatch(clip);
+  final fromClipboard = clip.trim().isNotEmpty &&
+      (!RegExp(r'https?://').hasMatch(clip) ||
+          extractWebAudioUrl(clip) != null);
   final initial = fromClipboard
       ? clip.trim()
       : (!share.isOriginalSound && share.musicTitle.isNotEmpty)
@@ -595,6 +612,7 @@ Future<void> _pickMusic(BuildContext context, TikTokShareController controller,
       initialQuery: initial,
       fromClipboard: fromClipboard,
       search: (text) => searchMusicText(discovery, text),
+      resolveLink: controller.candidateFromLink,
     ),
   );
   if (!context.mounted) return;
@@ -629,11 +647,15 @@ class _MusicSearchSheet extends StatefulWidget {
     required this.initialQuery,
     required this.fromClipboard,
     required this.search,
+    required this.resolveLink,
   });
 
   final String initialQuery;
   final bool fromClipboard;
   final Future<List<DiscoveredTrack>> Function(String text) search;
+
+  /// Lien YouTube / SoundCloud colle : le son a telecharger depuis ce lien.
+  final Future<TikTokCandidate?> Function(String text) resolveLink;
 
   @override
   State<_MusicSearchSheet> createState() => _MusicSearchSheetState();
@@ -643,6 +665,8 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
   late final _field = TextEditingController(text: widget.initialQuery);
   Timer? _debounce;
   List<DiscoveredTrack> _results = const [];
+  TikTokCandidate? _link;
+  bool _linkUnreadable = false;
   bool _loading = false;
   int _generation = 0;
 
@@ -669,11 +693,29 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
     if (text.trim().isEmpty) {
       setState(() {
         _results = const [];
+        _link = null;
+        _linkUnreadable = false;
         _loading = false;
       });
       return;
     }
     setState(() => _loading = true);
+    if (extractWebAudioUrl(text) != null) {
+      TikTokCandidate? link;
+      try {
+        link = await widget.resolveLink(text);
+      } catch (_) {
+        link = null;
+      }
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _results = const [];
+        _link = link;
+        _linkUnreadable = link == null;
+        _loading = false;
+      });
+      return;
+    }
     List<DiscoveredTrack> results;
     try {
       results = await widget.search(text);
@@ -683,6 +725,8 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
     if (!mounted || gen != _generation) return;
     setState(() {
       _results = results;
+      _link = null;
+      _linkUnreadable = false;
       _loading = false;
     });
   }
@@ -705,7 +749,7 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
                 onChanged: _onChanged,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
-                  hintText: 'Titre, artiste, ou colle un commentaire',
+                  hintText: 'Titre, artiste, commentaire ou lien YouTube',
                   hintStyle: const TextStyle(color: Colors.white38),
                   prefixIcon: const Icon(Icons.search, color: Colors.white54),
                   suffixIcon: IconButton(
@@ -744,65 +788,77 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
                   color: _green,
                   backgroundColor: Colors.transparent),
             Expanded(
-              child: _results.isEmpty && !_loading
-                  ? Center(
-                      child: Text(
-                        _field.text.trim().isEmpty
-                            ? 'Copie un commentaire dans TikTok '
-                                '(appui long → Copier), puis reviens ici.'
-                            : 'Rien trouvé : raccourcis le texte.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white54),
-                      ),
+              child: _link != null
+                  ? _LinkResult(
+                      candidate: _link!,
+                      onTap: () => Navigator.pop(context, _link),
                     )
-                  : ListView.builder(
-                      itemCount: _results.length,
-                      itemBuilder: (context, i) {
-                        final t = _results[i];
-                        return ListTile(
-                          dense: true,
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: t.coverUrl == null
-                                  ? const ColoredBox(color: Colors.white10)
-                                  : Image.network(t.coverUrl!,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) =>
-                                          const ColoredBox(
-                                              color: Colors.white10)),
-                            ),
+                  : _results.isEmpty && !_loading
+                      ? Center(
+                          child: Text(
+                            _field.text.trim().isEmpty
+                                ? 'Copie un commentaire dans TikTok '
+                                    '(appui long → Copier), puis reviens ici.\n\n'
+                                    'Son absent de Deezer ? Colle son lien '
+                                    'YouTube ou SoundCloud.'
+                                : _linkUnreadable
+                                    ? 'Impossible de lire ce lien.'
+                                    : 'Rien trouvé : raccourcis le texte, ou '
+                                        'colle un lien YouTube ou SoundCloud.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white54),
                           ),
-                          title: Text(t.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white)),
-                          subtitle: Text(t.artistName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white54)),
-                          trailing: t.isInLibrary
-                              ? const Tooltip(
-                                  message: 'Déjà dans ta bibliothèque',
-                                  child: Icon(Icons.library_music,
-                                      color: _green, size: 20),
-                                )
-                              : null,
-                          onTap: () => Navigator.pop(
-                            context,
-                            TikTokCandidate(
-                              title: t.title,
-                              artist: t.artistName,
-                              album:
-                                  t.albumName == 'Inconnu' ? null : t.albumName,
-                              coverUrl: t.coverUrl,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                        )
+                      : ListView.builder(
+                          itemCount: _results.length,
+                          itemBuilder: (context, i) {
+                            final t = _results[i];
+                            return ListTile(
+                              dense: true,
+                              leading: ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: SizedBox(
+                                  width: 40,
+                                  height: 40,
+                                  child: t.coverUrl == null
+                                      ? const ColoredBox(color: Colors.white10)
+                                      : Image.network(t.coverUrl!,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              const ColoredBox(
+                                                  color: Colors.white10)),
+                                ),
+                              ),
+                              title: Text(t.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white)),
+                              subtitle: Text(t.artistName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      const TextStyle(color: Colors.white54)),
+                              trailing: t.isInLibrary
+                                  ? const Tooltip(
+                                      message: 'Déjà dans ta bibliothèque',
+                                      child: Icon(Icons.library_music,
+                                          color: _green, size: 20),
+                                    )
+                                  : null,
+                              onTap: () => Navigator.pop(
+                                context,
+                                TikTokCandidate(
+                                  title: t.title,
+                                  artist: t.artistName,
+                                  album: t.albumName == 'Inconnu'
+                                      ? null
+                                      : t.albumName,
+                                  coverUrl: t.coverUrl,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
             ),
             SafeArea(
               top: false,
@@ -815,6 +871,61 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Son lu sur un lien YouTube / SoundCloud colle dans la recherche.
+class _LinkResult extends StatelessWidget {
+  const _LinkResult({required this.candidate, required this.onTap});
+
+  final TikTokCandidate candidate;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = webAudioSourceOf(Uri.parse(candidate.sourceUrl!));
+    final from = source == WebAudioSource.soundcloud ? 'SoundCloud' : 'YouTube';
+    return ListView(
+      children: [
+        ListTile(
+          leading: ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: candidate.coverUrl == null
+                  ? const ColoredBox(
+                      color: Colors.white10,
+                      child: Icon(Icons.link, color: Colors.white38))
+                  : Image.network(candidate.coverUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const ColoredBox(color: Colors.white10)),
+            ),
+          ),
+          title: Text(candidate.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white)),
+          subtitle: Text(
+              candidate.artist.isEmpty
+                  ? 'Depuis $from'
+                  : '${candidate.artist} · depuis $from',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white54)),
+          trailing: const Icon(Icons.link, color: _green),
+          onTap: onTap,
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+          child: Text(
+            'Tu pourras corriger le titre et l\'artiste avant de télécharger.',
+            style: TextStyle(color: Colors.white38, fontSize: 12),
+          ),
+        ),
+      ],
     );
   }
 }

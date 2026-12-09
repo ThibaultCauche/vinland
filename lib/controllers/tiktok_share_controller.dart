@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/tiktok_share.dart';
 import '../services/download_worker_service.dart';
 import '../services/tiktok/tiktok_video.dart';
+import '../services/tiktok/web_audio_link.dart';
 
 /// Ce dont le partage TikTok a besoin de la bibliotheque (AppState en vrai,
 /// un faux dans les tests).
@@ -97,6 +98,10 @@ class FileTikTokShareStore implements TikTokShareStore {
 ///    l'utilisateur n'a pas valide, pour ne jamais ajouter un mauvais
 ///    morceau a la bibliotheque commune.
 /// 4. « Son original » ou infos illisibles : a completer a la main.
+///
+/// Un lien YouTube ou SoundCloud (partage depuis ces apps, ou colle dans
+/// « Corriger la musique ») est telecharge tel quel par le NAS : pour les
+/// sons qui ne sont ni sur Deezer ni sur Spotify.
 class TikTokShareController extends ChangeNotifier {
   TikTokShareController({
     required TikTokLibrary library,
@@ -106,6 +111,7 @@ class TikTokShareController extends ChangeNotifier {
     required DownloadWorkerService worker,
     required TikTokShareStore store,
     TikTokDownloadWait? wait,
+    WebAudioLookup? webLookup,
     DateTime Function()? clock,
   })  : _library = library,
         _lookup = lookup,
@@ -114,6 +120,7 @@ class TikTokShareController extends ChangeNotifier {
         _worker = worker,
         _store = store,
         _wait = wait ?? ((w, jobId) => w.waitForCompletion(jobId)),
+        _webLookup = webLookup ?? ((_) async => null),
         _clock = clock ?? DateTime.now {
     _library.addListener(_onLibraryChanged);
     _onLibraryChanged();
@@ -126,6 +133,7 @@ class TikTokShareController extends ChangeNotifier {
   final DownloadWorkerService _worker;
   final TikTokShareStore _store;
   final TikTokDownloadWait _wait;
+  final WebAudioLookup _webLookup;
   final DateTime Function() _clock;
 
   /// Messages courts a afficher en bas de l'ecran (SnackBar).
@@ -190,10 +198,13 @@ class TikTokShareController extends ChangeNotifier {
 
   TikTokShare? byId(String id) => _shares.where((s) => s.id == id).firstOrNull;
 
-  /// Ajoute la video dont le lien est dans [text] (texte partage par TikTok
-  /// ou lien colle). Retourne false si aucun lien TikTok n'y est.
+  /// Ajoute la video dont le lien est dans [text] (texte partage par TikTok,
+  /// YouTube ou SoundCloud, ou lien colle). Retourne false si aucun de ces
+  /// liens n'y est.
   Future<bool> addFromText(String text) async {
-    final url = extractTikTokUrl(text);
+    final webUrl =
+        extractTikTokUrl(text) == null ? extractWebAudioUrl(text) : null;
+    final url = extractTikTokUrl(text) ?? webUrl;
     if (url == null) return false;
     if (!isLoaded) {
       _incoming.add(text);
@@ -215,6 +226,7 @@ class TikTokShareController extends ChangeNotifier {
       id: '${now.microsecondsSinceEpoch}',
       url: url.toString(),
       sharedAt: now,
+      sourceUrl: webUrl?.toString(),
     );
     _shares.insert(0, share);
     _changed();
@@ -262,6 +274,7 @@ class TikTokShareController extends ChangeNotifier {
       ..isOriginalSound = false
       ..recognizedByTikTok = false
       ..alternative = null
+      ..sourceUrl = choice.sourceUrl
       ..message = null;
     final owned = await _library.findTrack(choice.artist, choice.title);
     if (!_stillHere(share)) return;
@@ -299,7 +312,8 @@ class TikTokShareController extends ChangeNotifier {
         ..isOriginalSound = false
         ..recognizedByTikTok = false
         ..candidate = null
-        ..alternative = null;
+        ..alternative = null
+        ..sourceUrl = _isWebLink(share) ? share.url : null;
     }
     share
       ..status = TikTokShareStatus.analyzing
@@ -353,7 +367,51 @@ class TikTokShareController extends ChangeNotifier {
     await _save();
   }
 
+  /// Partage venu de YouTube ou SoundCloud (et non de TikTok).
+  static bool _isWebLink(TikTokShare share) {
+    final uri = Uri.tryParse(share.url);
+    return uri != null && webAudioSourceOf(uri) != null;
+  }
+
+  /// Lit un lien YouTube / SoundCloud colle dans « Corriger la musique » :
+  /// une proposition a telecharger depuis ce lien, ou null si ce n'en est
+  /// pas un (ou s'il est illisible).
+  Future<TikTokCandidate?> candidateFromLink(String text) async {
+    final url = extractWebAudioUrl(text);
+    if (url == null) return null;
+    final info = await _webLookup(url);
+    if (info == null || info.title.isEmpty) return null;
+    return TikTokCandidate(
+      title: info.title,
+      artist: info.artist,
+      coverUrl: info.thumbnailUrl,
+      sourceUrl: url.toString(),
+    );
+  }
+
   Future<void> _analyzeUnsafe(TikTokShare share) async {
+    if (_isWebLink(share) && share.musicTitle.isEmpty) {
+      final info = await _webLookup(Uri.parse(share.url));
+      if (!_stillHere(share)) return;
+      if (info == null) {
+        share
+          ..status = TikTokShareStatus.failed
+          ..message = 'Impossible de lire ce lien (réseau, ou vidéo privée).';
+        return;
+      }
+      share
+        ..author = info.channel
+        ..authorNickname = info.channel
+        ..thumbnailUrl = info.thumbnailUrl
+        ..musicTitle = info.title
+        ..musicArtist = info.artist
+        ..sourceUrl ??= share.url;
+      _changed();
+    }
+    if (share.sourceUrl != null && share.musicTitle.isNotEmpty) {
+      await _proposeLink(share);
+      return;
+    }
     if (_neverResolved(share)) {
       final info = await _lookup(Uri.parse(share.url));
       if (!_stillHere(share)) return;
@@ -457,6 +515,56 @@ class TikTokShareController extends ChangeNotifier {
               : null;
   }
 
+  /// Son a telecharger depuis un lien : like s'il est deja dans la
+  /// bibliotheque (sous ce nom ou celui de Deezer), sinon a valider avec le
+  /// titre et l'artiste lus sur le lien, que l'utilisateur peut corriger.
+  Future<void> _proposeLink(TikTokShare share) async {
+    final artist = share.musicArtist;
+    final title = share.musicTitle;
+    final owned = await _library.findTrack(artist, title);
+    if (!_stillHere(share)) return;
+    if (owned != null) {
+      await _markLiked(share, owned, '$title – $artist');
+      return;
+    }
+    if (artist.isNotEmpty) {
+      final known = await _searchCandidate(artist, title);
+      if (!_stillHere(share)) return;
+      if (known != null) {
+        final ownedAs = await _library.findTrack(known.artist, known.title);
+        if (!_stillHere(share)) return;
+        if (ownedAs != null) {
+          await _markLiked(share, ownedAs, '${known.title} – ${known.artist}');
+          return;
+        }
+      }
+    }
+    if (!_worker.isConfigured) {
+      share
+        ..status = TikTokShareStatus.failed
+        ..message = 'Pas dans ta bibliothèque, et le téléchargement n\'est '
+            'pas configuré sur cet appareil.';
+      return;
+    }
+    final source = webAudioSourceOf(Uri.parse(share.sourceUrl!));
+    share
+      ..candidate = TikTokCandidate(
+        title: title,
+        artist: artist,
+        coverUrl: share.thumbnailUrl,
+        sourceUrl: share.sourceUrl,
+      )
+      ..alternative = null
+      ..status = artist.isEmpty
+          ? TikTokShareStatus.needsInfo
+          : TikTokShareStatus.toConfirm
+      ..message = artist.isEmpty
+          ? 'Titre lu sur le lien, il manque l\'artiste.'
+          : source == WebAudioSource.soundcloud
+              ? 'Depuis SoundCloud : vérifie le titre et l\'artiste.'
+              : 'Depuis YouTube : vérifie le titre et l\'artiste.';
+  }
+
   static final _ownSongPattern = RegExp(
     r'(nouveau|nouvelle|new|mon|ma|notre)\s+(single|son|titre|morceau|'
     r'clip|track|song|chanson|album|ep|projet|musique|sortie)|'
@@ -531,6 +639,7 @@ class TikTokShareController extends ChangeNotifier {
         artist: candidate.artist,
         title: candidate.title,
         album: candidate.album,
+        url: candidate.sourceUrl,
       );
       if (!_stillHere(share)) return;
       if (jobId == null) {
