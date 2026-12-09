@@ -750,9 +750,7 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
                         _field.text.trim().isEmpty
                             ? 'Copie un commentaire dans TikTok '
                                 '(appui long → Copier), puis reviens ici.'
-                            : 'Rien sur Deezer : raccourcis le texte, ou '
-                                'saisis le titre et l\'artiste en bas pour '
-                                'le chercher sur YouTube.',
+                            : 'Rien trouvé : raccourcis le texte.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.white54),
                       ),
@@ -810,10 +808,7 @@ class _MusicSearchSheetState extends State<_MusicSearchSheet> {
               top: false,
               child: TextButton(
                 onPressed: () => Navigator.pop(context, _manualEntry),
-                // Le NAS cherche ensuite le morceau sur YouTube (spotdl) :
-                // un son absent de Deezer passe par ici.
-                child: const Text(
-                    'Pas sur Deezer ? Saisir titre et artiste (YouTube)',
+                child: const Text('Saisir le titre et l\'artiste à la main',
                     style: TextStyle(color: Colors.white54)),
               ),
             ),
