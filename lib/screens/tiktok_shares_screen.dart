@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -5,7 +7,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../controllers/tiktok_share_controller.dart';
 import '../domain/tiktok_share.dart';
+import '../models/discovered_track.dart';
 import '../providers/app_state.dart';
+import '../services/discovery_service.dart';
 import '../services/tiktok/shared_text_inbox.dart';
 import '../services/tiktok/tiktok_video.dart';
 import '../widgets/app_background.dart';
@@ -127,8 +131,8 @@ Future<void> _pasteLink(BuildContext context) async {
   }
 }
 
-Future<void> _editMusic(BuildContext context, TikTokShareController controller,
-    TikTokShare share) async {
+Future<void> _editMusicManually(BuildContext context,
+    TikTokShareController controller, TikTokShare share) async {
   final title = TextEditingController(
       text: share.isOriginalSound ? '' : share.musicTitle);
   final artist = TextEditingController(
@@ -479,7 +483,7 @@ class _Actions extends StatelessWidget {
           share.status == TikTokShareStatus.failed ||
           share.status == TikTokShareStatus.needsInfo)
         _icon(Icons.edit, 'Corriger la musique',
-            () => _editMusic(context, controller, share),
+            () => _pickMusic(context, controller, share),
             primary: share.status == TikTokShareStatus.needsInfo),
     ];
     return Row(mainAxisSize: MainAxisSize.min, children: buttons);
@@ -524,7 +528,7 @@ class _MoreMenu extends StatelessWidget {
             launchUrl(Uri.parse(share.url),
                 mode: LaunchMode.externalApplication);
           case 'edit':
-            _editMusic(context, controller, share);
+            _pickMusic(context, controller, share);
           case 'retry':
             controller.retry(share.id);
           case 'delete':
@@ -562,6 +566,255 @@ class _MoreMenu extends StatelessWidget {
             child: Text('Retirer de la liste',
                 style: TextStyle(color: Colors.white))),
       ],
+    );
+  }
+}
+
+/// « Corriger la musique » : recherche Deezer, pre-remplie avec le texte
+/// copie (un commentaire TikTok qui donne le nom du son, par exemple).
+Future<void> _pickMusic(BuildContext context, TikTokShareController controller,
+    TikTokShare share) async {
+  final discovery = context.read<DiscoveryService>();
+  final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+  final fromClipboard =
+      clip.trim().isNotEmpty && !RegExp(r'https?://').hasMatch(clip);
+  final initial = fromClipboard
+      ? clip.trim()
+      : (!share.isOriginalSound && share.musicTitle.isNotEmpty)
+          ? '${share.musicTitle} ${share.musicArtist}'.trim()
+          : '';
+  if (!context.mounted) return;
+  final picked = await showModalBottomSheet<Object>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFF1E1E1E),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    ),
+    builder: (_) => _MusicSearchSheet(
+      initialQuery: initial,
+      fromClipboard: fromClipboard,
+      search: (text) => searchMusicText(discovery, text),
+    ),
+  );
+  if (!context.mounted) return;
+  if (picked is TikTokCandidate) {
+    await controller.chooseCandidate(share.id, picked);
+  } else if (picked == _manualEntry) {
+    await _editMusicManually(context, controller, share);
+  }
+}
+
+const _manualEntry = 'manual';
+
+/// Cherche sur Deezer un texte libre (commentaire colle, « titre
+/// artiste »...). Deezer exige que tous les mots correspondent : si la
+/// phrase entiere ne donne rien, on essaie des versions raccourcies.
+Future<List<DiscoveredTrack>> searchMusicText(
+    DiscoveryService discovery, String text) async {
+  final cleaned = captionSearchText(text, maxWords: 12);
+  final queries = <String>[
+    if (cleaned.isNotEmpty) cleaned,
+    ...captionQueries(text).where((q) => q != cleaned),
+  ];
+  for (final q in queries) {
+    final results = await discovery.searchTracks(q, limit: 15);
+    if (results.isNotEmpty) return results;
+  }
+  return const [];
+}
+
+class _MusicSearchSheet extends StatefulWidget {
+  const _MusicSearchSheet({
+    required this.initialQuery,
+    required this.fromClipboard,
+    required this.search,
+  });
+
+  final String initialQuery;
+  final bool fromClipboard;
+  final Future<List<DiscoveredTrack>> Function(String text) search;
+
+  @override
+  State<_MusicSearchSheet> createState() => _MusicSearchSheetState();
+}
+
+class _MusicSearchSheetState extends State<_MusicSearchSheet> {
+  late final _field = TextEditingController(text: widget.initialQuery);
+  Timer? _debounce;
+  List<DiscoveredTrack> _results = const [];
+  bool _loading = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialQuery.isNotEmpty) _run(widget.initialQuery);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _field.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String text) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () => _run(text));
+  }
+
+  Future<void> _run(String text) async {
+    final gen = ++_generation;
+    if (text.trim().isEmpty) {
+      setState(() {
+        _results = const [];
+        _loading = false;
+      });
+      return;
+    }
+    setState(() => _loading = true);
+    List<DiscoveredTrack> results;
+    try {
+      results = await widget.search(text);
+    } catch (_) {
+      results = const [];
+    }
+    if (!mounted || gen != _generation) return;
+    setState(() {
+      _results = results;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.of(context).size.height * 0.75;
+    return Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: height,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: TextField(
+                controller: _field,
+                autofocus: widget.initialQuery.isEmpty,
+                onChanged: _onChanged,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'Titre, artiste, ou colle un commentaire',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  prefixIcon: const Icon(Icons.search, color: Colors.white54),
+                  suffixIcon: IconButton(
+                    tooltip: 'Coller',
+                    icon:
+                        const Icon(Icons.content_paste, color: Colors.white54),
+                    onPressed: () async {
+                      final clip =
+                          (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+                      if (clip == null || clip.trim().isEmpty) return;
+                      _field.text = clip.trim();
+                      unawaited(_run(_field.text));
+                    },
+                  ),
+                  filled: true,
+                  fillColor: Colors.white10,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            if (widget.fromClipboard)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Texte copié collé automatiquement',
+                      style: TextStyle(color: Colors.white38, fontSize: 12)),
+                ),
+              ),
+            if (_loading)
+              const LinearProgressIndicator(
+                  minHeight: 2,
+                  color: _green,
+                  backgroundColor: Colors.transparent),
+            Expanded(
+              child: _results.isEmpty && !_loading
+                  ? Center(
+                      child: Text(
+                        _field.text.trim().isEmpty
+                            ? 'Copie un commentaire dans TikTok '
+                                '(appui long → Copier), puis reviens ici.'
+                            : 'Rien trouvé : raccourcis le texte.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: _results.length,
+                      itemBuilder: (context, i) {
+                        final t = _results[i];
+                        return ListTile(
+                          dense: true,
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: t.coverUrl == null
+                                  ? const ColoredBox(color: Colors.white10)
+                                  : Image.network(t.coverUrl!,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          const ColoredBox(
+                                              color: Colors.white10)),
+                            ),
+                          ),
+                          title: Text(t.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white)),
+                          subtitle: Text(t.artistName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white54)),
+                          trailing: t.isInLibrary
+                              ? const Tooltip(
+                                  message: 'Déjà dans ta bibliothèque',
+                                  child: Icon(Icons.library_music,
+                                      color: _green, size: 20),
+                                )
+                              : null,
+                          onTap: () => Navigator.pop(
+                            context,
+                            TikTokCandidate(
+                              title: t.title,
+                              artist: t.artistName,
+                              album:
+                                  t.albumName == 'Inconnu' ? null : t.albumName,
+                              coverUrl: t.coverUrl,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            SafeArea(
+              top: false,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context, _manualEntry),
+                child: const Text('Saisir le titre et l\'artiste à la main',
+                    style: TextStyle(color: Colors.white54)),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -251,6 +251,37 @@ class TikTokShareController extends ChangeNotifier {
     _processPending();
   }
 
+  /// Morceau choisi a la main dans la recherche (« Corriger ») : like s'il
+  /// est deja dans la bibliotheque, sinon propose au telechargement.
+  Future<void> chooseCandidate(String id, TikTokCandidate choice) async {
+    final share = byId(id);
+    if (share == null || share.status == TikTokShareStatus.downloading) return;
+    share
+      ..musicTitle = choice.title
+      ..musicArtist = choice.artist
+      ..isOriginalSound = false
+      ..recognizedByTikTok = false
+      ..alternative = null
+      ..message = null;
+    final owned = await _library.findTrack(choice.artist, choice.title);
+    if (!_stillHere(share)) return;
+    if (owned != null) {
+      await _markLiked(share, owned, '${choice.title} – ${choice.artist}');
+    } else if (_worker.isConfigured) {
+      share
+        ..candidate = choice
+        ..status = TikTokShareStatus.toConfirm;
+    } else {
+      share
+        ..candidate = choice
+        ..status = TikTokShareStatus.failed
+        ..message = 'Pas dans ta bibliothèque, et le téléchargement n\'est '
+            'pas configuré sur cet appareil.';
+    }
+    _changed();
+    await _save();
+  }
+
   /// Recommence la recherche (apres un echec, ou un NAS injoignable).
   Future<void> retry(String id) async {
     final share = byId(id);

@@ -415,4 +415,36 @@ void main() {
       expect(c.shares.single.status, TikTokShareStatus.liked);
     });
   });
+
+  group('morceau choisi dans la recherche (commentaire colle)', () {
+    setUp(() {
+      videos['https://vm.tiktok.com/ZMabc/'] = const TikTokVideoInfo(
+          caption: 'x', musicTitle: 'son original - dj', isOriginalSound: true);
+    });
+
+    test('deja dans la bibliotheque : like direct', () async {
+      library.owned['Vink|Trop tard'] = 'v1';
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      await c.chooseCandidate(c.shares.single.id,
+          const TikTokCandidate(title: 'Trop tard', artist: 'Vink'));
+      expect(c.shares.single.status, TikTokShareStatus.liked);
+      expect(library.liked, {'v1'});
+      expect(c.shares.single.musicTitle, 'Trop tard');
+    });
+
+    test('absent : a valider, rien de telecharge', () async {
+      final c = build();
+      await settle();
+      await c.addFromText(_link);
+      await settle();
+      await c.chooseCandidate(c.shares.single.id,
+          const TikTokCandidate(title: 'Trop tard', artist: 'Vink'));
+      expect(c.shares.single.status, TikTokShareStatus.toConfirm);
+      expect(c.shares.single.candidate!.artist, 'Vink');
+      expect(worker.requests, isEmpty);
+    });
+  });
 }
