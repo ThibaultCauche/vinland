@@ -9,6 +9,8 @@ commit.
 
 ## [Non publié]
 
+## [2.4.1] - 2026-12-10
+
 ### Corrigé
 - « Titres likés » : un titre liké sur un autre appareil (ou tout juste
   téléchargé) n'est plus rangé tout en bas de la liste. Il apparaît en
@@ -525,7 +527,8 @@ Première version publiée par le workflow de release GitHub Actions.
 - Première version : lecture depuis Navidrome, bibliothèque, page Amis,
   reprise auto Bluetooth, retours via Discord, auto-update Windows.
 
-[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...HEAD
+[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/ThibaultCauche/vinland/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ThibaultCauche/vinland/compare/v2.1.1...v2.2.0
