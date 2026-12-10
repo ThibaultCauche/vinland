@@ -66,6 +66,28 @@ void reconcileTrack(
   }
 }
 
+/// Applique les likes du serveur (synchro legere) : like les titres starred
+/// pas encore likes ici, et pose la date du like serveur sur un titre deja
+/// like mais sans date (arrive par syncRecentlyAdded avant ce correctif) --
+/// sinon il est trie en bas de « Titres likes » et semble manquer. Ne
+/// retire jamais un like. Retourne true si quelque chose a change.
+bool adoptServerLikes(
+    Iterable<Track> tracks, Map<String, DateTime?> starredMap) {
+  var changed = false;
+  for (final t in tracks) {
+    if (!starredMap.containsKey(t.id)) continue;
+    if (!t.isLiked) {
+      t.isLiked = true;
+      t.dateAdded = starredMap[t.id] ?? t.dateAdded;
+      changed = true;
+    } else if (t.dateAdded == null && starredMap[t.id] != null) {
+      t.dateAdded = starredMap[t.id];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /// Resultat de [planPlaylistSync] : playlists locales deja connues dont le
 /// contenu serveur doit etre rafraichi, et playlists nouvellement decouvertes
 /// (creees ici, pas encore ajoutees a la liste locale par l'appelant).
@@ -1555,7 +1577,7 @@ class MusicService {
           // rappelle pas fetchStarredTrackIds ici pour rester rapide.
           t.isLiked = existing.isLiked;
           t.superLiked = existing.superLiked;
-          t.dateAdded = existing.dateAdded;
+          t.dateAdded = existing.dateAdded ?? t.dateAdded;
           t.playCount = existing.playCount;
           t.lastPlayed = existing.lastPlayed;
         }
@@ -1585,7 +1607,7 @@ class MusicService {
       final existing = _navidromeTracks[existingIndex];
       track.isLiked = existing.isLiked;
       track.superLiked = existing.superLiked;
-      track.dateAdded = existing.dateAdded;
+      track.dateAdded = existing.dateAdded ?? track.dateAdded;
       track.playCount = existing.playCount;
       track.lastPlayed = existing.lastPlayed;
       _navidromeTracks[existingIndex] = track;
@@ -1641,14 +1663,7 @@ class MusicService {
     // de syncRecentlyAdded sans son like.
     await syncRecentlyAdded();
 
-    var changed = false;
-    for (final t in _allTracks) {
-      if (!t.isLiked && starredMap.containsKey(t.id)) {
-        t.isLiked = true;
-        t.dateAdded = starredMap[t.id] ?? t.dateAdded;
-        changed = true;
-      }
-    }
+    var changed = adoptServerLikes(_allTracks, starredMap);
     // Like fait ailleurs (ex: app PC) sur un titre que cet appareil ne
     // connait pas encore -- sinon invisible jusqu'a la prochaine synchro
     // complete (6h).

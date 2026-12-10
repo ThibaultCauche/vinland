@@ -26,6 +26,12 @@ Track trackFromSubsonic(Map<String, dynamic> json,
     filePath: SubsonicRefs.stream(id),
     coverPath: SubsonicRefs.cover(json['coverArt']?.toString() ?? id),
     isLiked: json['starred'] != null,
+    // Date du like (tri de « Titres likés ») : sans elle, un titre like
+    // recu par un autre chemin que getStarred2 (derniers albums ajoutes,
+    // recherche) tombait en bas de la liste, classe comme « an 2000 ».
+    dateAdded: json['starred'] != null
+        ? DateTime.tryParse(json['starred'].toString())
+        : null,
     // json['parent'] est l'ID du dossier physique sur le NAS, pas l'ID
     // d'album ID3 attendu par star.view/getStarred2 (cause du bug "liker un
     // album ne marche pas") : on prend d'abord l'albumId connu de
