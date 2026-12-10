@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vinland/data/subsonic/subsonic_mappers.dart';
 import 'package:vinland/models/track.dart';
 import 'package:vinland/services/music_service.dart';
 
@@ -110,5 +111,46 @@ void main() {
 
       expect(t.superLiked, isTrue);
     });
+  });
+
+  group('adoptServerLikes (synchro legere)', () {
+    final starredAt = DateTime.utc(2026, 12, 10, 13, 28);
+
+    test('like un titre starred ailleurs, avec la date du serveur', () {
+      final t = _track();
+      expect(adoptServerLikes([t], {t.id: starredAt}), isTrue);
+      expect(t.isLiked, isTrue);
+      expect(t.dateAdded, starredAt);
+    });
+
+    test('titre deja like mais sans date : recoit la date du serveur', () {
+      // Cas des titres recus par les derniers albums ajoutes : ils
+      // tombaient en bas de « Titres likes ».
+      final t = _track(isLiked: true);
+      expect(adoptServerLikes([t], {t.id: starredAt}), isTrue);
+      expect(t.dateAdded, starredAt);
+    });
+
+    test('ne touche pas une date locale deja connue', () {
+      final local = DateTime(2026, 1, 1);
+      final t = _track(isLiked: true, dateAdded: local);
+      expect(adoptServerLikes([t], {t.id: starredAt}), isFalse);
+      expect(t.dateAdded, local);
+    });
+
+    test('ne retire jamais un like absent du serveur', () {
+      final t = _track(isLiked: true, dateAdded: starredAt);
+      expect(adoptServerLikes([t], {}), isFalse);
+      expect(t.isLiked, isTrue);
+    });
+  });
+
+  test('trackFromSubsonic : un titre starred garde la date de son like', () {
+    final t = trackFromSubsonic(
+        {'id': '42', 'title': 'PULL UP!', 'starred': '2026-12-10T13:21:00Z'});
+    expect(t.isLiked, isTrue);
+    expect(t.dateAdded, DateTime.utc(2026, 12, 10, 13, 21));
+    final notLiked = trackFromSubsonic({'id': '43', 'title': 'X'});
+    expect(notLiked.dateAdded, isNull);
   });
 }

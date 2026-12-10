@@ -9,6 +9,12 @@ commit.
 
 ## [Non publié]
 
+### Corrigé
+- « Titres likés » : un titre liké sur un autre appareil (ou tout juste
+  téléchargé) n'est plus rangé tout en bas de la liste. Il apparaît en
+  haut, à la date de son like ; les titres déjà mal rangés se remettent
+  en place à la prochaine ouverture de l'app.
+
 ## [2.4.0] - 2026-12-09
 
 Partage depuis TikTok, YouTube et SoundCloud, téléchargements sans
