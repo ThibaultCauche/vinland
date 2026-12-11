@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../config/download_worker_config.dart';
+import 'service_auth.dart';
 
 /// Statut d'un job de telechargement, tel que renvoye par
 /// GET /downloads/<job_id> (voir services/download-worker/server.py).
@@ -279,8 +280,8 @@ class LocalImportResult {
 /// Client du service de telechargement automatique (voir
 /// services/download-worker/ dans le repo) : recoit "artiste - titre" pour un morceau trouve via
 /// DiscoveryService (Deezer) mais absent du NAS, le telecharge et le range
-/// dans la bibliotheque Navidrome partagee. Meme principe que AvatarService :
-/// cle partagee cote config gitignoree, service maison fait le reste.
+/// dans la bibliotheque Navidrome partagee. Authentifie par le compte
+/// Navidrome (voir ServiceAuth).
 class DownloadWorkerService {
   bool get isConfigured => kDownloadWorkerServiceBaseUrl.isNotEmpty;
 
@@ -302,7 +303,7 @@ class DownloadWorkerService {
             uri,
             headers: {
               'Content-Type': 'application/json',
-              'X-Api-Key': kDownloadWorkerServiceApiKey,
+              ...ServiceAuth.headers(),
             },
             body: jsonEncode({
               'artist': artist,
@@ -329,9 +330,9 @@ class DownloadWorkerService {
     if (!isConfigured) return null;
     final uri = Uri.parse('$kDownloadWorkerServiceBaseUrl/downloads/$jobId');
     try {
-      final response = await http.get(uri, headers: {
-        'X-Api-Key': kDownloadWorkerServiceApiKey
-      }).timeout(const Duration(seconds: 15));
+      final response = await http
+          .get(uri, headers: ServiceAuth.headers())
+          .timeout(const Duration(seconds: 15));
       debugPrint(
           '[DownloadWorker] GET $uri -> ${response.statusCode} ${response.body}');
       if (response.statusCode != 200) return null;
@@ -355,9 +356,9 @@ class DownloadWorkerService {
     final uri =
         Uri.parse('$kDownloadWorkerServiceBaseUrl/maintenance/run-tag-scan');
     try {
-      final response = await http.post(uri, headers: {
-        'X-Api-Key': kDownloadWorkerServiceApiKey
-      }).timeout(const Duration(seconds: 15));
+      final response = await http
+          .post(uri, headers: ServiceAuth.headers())
+          .timeout(const Duration(seconds: 15));
       debugPrint(
           '[DownloadWorker] POST $uri -> ${response.statusCode} ${response.body}');
       if (response.statusCode != 202) return null;
@@ -376,9 +377,9 @@ class DownloadWorkerService {
     final uri =
         Uri.parse('$kDownloadWorkerServiceBaseUrl/maintenance/tag-scan/$jobId');
     try {
-      final response = await http.get(uri, headers: {
-        'X-Api-Key': kDownloadWorkerServiceApiKey
-      }).timeout(const Duration(seconds: 15));
+      final response = await http
+          .get(uri, headers: ServiceAuth.headers())
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
       return DownloadJobStatus.fromJson(
         jsonDecode(response.body) as Map<String, dynamic>,
@@ -435,7 +436,7 @@ class DownloadWorkerService {
     final uri = Uri.parse('$kDownloadWorkerServiceBaseUrl/imports');
     try {
       final request = http.MultipartRequest('POST', uri)
-        ..headers['X-Api-Key'] = kDownloadWorkerServiceApiKey;
+        ..headers.addAll(ServiceAuth.headers());
       for (final file in files) {
         request.files
             .add(await http.MultipartFile.fromPath('files', file.path));
@@ -458,9 +459,9 @@ class DownloadWorkerService {
     if (!isConfigured) return null;
     final uri = Uri.parse('$kDownloadWorkerServiceBaseUrl/imports/$jobId');
     try {
-      final response = await http.get(uri, headers: {
-        'X-Api-Key': kDownloadWorkerServiceApiKey
-      }).timeout(const Duration(seconds: 15));
+      final response = await http
+          .get(uri, headers: ServiceAuth.headers())
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return null;
       return ImportJobStatus.fromJson(
         jsonDecode(response.body) as Map<String, dynamic>,

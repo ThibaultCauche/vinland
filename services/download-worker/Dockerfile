@@ -8,7 +8,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py deletion.py lidarr.py beets_tagger.py .
+COPY server.py deletion.py lidarr.py beets_tagger.py navidrome_auth.py ./
 
 ENV MUSIC_DIR=/music
 # Sans ca, les print() de server.py restent bufferises et n'apparaissent

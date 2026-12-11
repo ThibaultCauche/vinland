@@ -35,8 +35,12 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8085"
-      AVATAR_API_KEY: ${AVATAR_API_KEY:?remplir AVATAR_API_KEY dans services/.env}
+      NAVIDROME_URL: ${SERVICES_NAVIDROME_URL:-http://host.docker.internal:30043}
+      AVATAR_API_KEY: ${AVATAR_API_KEY:-}
+      ACCEPT_LEGACY_API_KEY: ${ACCEPT_LEGACY_API_KEY:-true}
       AVATAR_DIR: /data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - avatars:/data
     ports:
@@ -47,8 +51,14 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8086"
-      SHARE_INBOX_API_KEY: ${SHARE_INBOX_API_KEY:?remplir SHARE_INBOX_API_KEY dans services/.env}
+      NAVIDROME_URL: ${SERVICES_NAVIDROME_URL:-http://host.docker.internal:30043}
+      SHARE_INBOX_API_KEY: ${SHARE_INBOX_API_KEY:-}
+      ACCEPT_LEGACY_API_KEY: ${ACCEPT_LEGACY_API_KEY:-true}
+      # Webhook du salon Discord des retours : reste sur le NAS.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       SHARES_DIR: /data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - shares:/data
     ports:
@@ -64,7 +74,9 @@ services:
     network_mode: host
     environment:
       PORT: ${DOWNLOAD_WORKER_PORT:-8090}
-      DOWNLOAD_WORKER_API_KEY: ${DOWNLOAD_WORKER_API_KEY:?remplir DOWNLOAD_WORKER_API_KEY dans services/.env}
+      DOWNLOAD_WORKER_API_KEY: ${DOWNLOAD_WORKER_API_KEY:-}
+      ACCEPT_LEGACY_API_KEY: ${ACCEPT_LEGACY_API_KEY:-true}
+      MAX_ACTIVE_JOBS_PER_USER: ${MAX_ACTIVE_JOBS_PER_USER:-20}
       MUSIC_DIR: /music
       NAVIDROME_URL: ${NAVIDROME_URL:-}
       NAVIDROME_USER: ${NAVIDROME_USER:-}
@@ -76,13 +88,12 @@ services:
       LIDARR_API_KEY: ${LIDARR_API_KEY:-}
       LIDARR_TIMEOUT_SECONDS: ${LIDARR_TIMEOUT_SECONDS:-900}
       MAX_IMPORT_BODY_BYTES: ${MAX_IMPORT_BODY_BYTES:-524288000}
-      # Suppression automatique et scan beets : coupes tant que ces valeurs
-      # ne valent pas "true" (les routes qui les lancent repondent 403).
+      # Suppression automatique : coupee tant que ce n'est pas "true". Les
+      # routes /maintenance/* sont de toute facon reservees aux admins.
       DELETION_ENABLED: ${DELETION_ENABLED:-false}
       DELETION_TRASH_AFTER_DAYS: ${DELETION_TRASH_AFTER_DAYS:-30}
       DELETION_PURGE_AFTER_DAYS: ${DELETION_PURGE_AFTER_DAYS:-14}
       DELETION_CHECK_INTERVAL_HOURS: ${DELETION_CHECK_INTERVAL_HOURS:-24}
-      TAG_SCAN_ENABLED: ${TAG_SCAN_ENABLED:-false}
     volumes:
       # La bibliotheque musicale est un dossier existant du NAS, pas un
       # volume Docker : le worker y range les morceaux que Navidrome lit.

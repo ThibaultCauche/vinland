@@ -27,7 +27,12 @@ dependance supplementaire. beets_tagger.py invoque `beet` en sous-processus
 CLI (meme raisonnement que spotdl), seule vraie dependance Python
 supplementaire (voir requirements.txt).
 
-Routes (toutes sauf /healthz protegees par le header X-Api-Key) :
+Authentification : compte Navidrome de chacun (voir navidrome_auth.py). Les
+routes /maintenance/* sont reservees aux comptes admin de Navidrome. L'ancienne
+cle partagee X-Api-Key reste acceptee pendant la transition
+(ACCEPT_LEGACY_API_KEY) pour les telechargements et imports seulement.
+
+Routes (toutes sauf /healthz authentifiees) :
   GET  /healthz                          -> 200 ok
   POST /downloads                         -> cree un job {"artist": str, "title": str, "album": str|null}
                                               reponse {"job_id": str, "status": "queued"}
@@ -58,7 +63,9 @@ Routes (toutes sauf /healthz protegees par le header X-Api-Key) :
                                               GET /downloads/<job_id>)
 
 Variables d'environnement :
-  DOWNLOAD_WORKER_API_KEY    cle partagee attendue dans X-Api-Key (obligatoire)
+  DOWNLOAD_WORKER_API_KEY    ancienne cle partagee, acceptee pendant la transition
+  ACCEPT_LEGACY_API_KEY      "false" pour refuser l'ancienne cle (defaut "true")
+  MAX_ACTIVE_JOBS_PER_USER   telechargements en attente/en cours par compte (defaut: 20)
   MUSIC_DIR                  racine de la bibliotheque Navidrome partagee (defaut: /music).
                                beets_tagger y stocke son etat (config/DB/log generes) dans
                                <MUSIC_DIR>/.beets-state (prefixe par un point, comme .trash :
@@ -87,12 +94,7 @@ Variables d'environnement :
                                (defaut: false -- desactivee tant que tu n'as pas verifie
                                /maintenance/deletion-candidates toi-meme). Tant que ce
                                n'est pas "true", POST /maintenance/run-deletion-check
-                               est refuse (403) : la cle de l'app etant lisible dans
-                               l'APK public, cette route permettait a n'importe qui de
-                               mettre la bibliotheque a la corbeille (audit 12/2026).
-  TAG_SCAN_ENABLED             "true" pour autoriser POST /maintenance/run-tag-scan
-                               (defaut: false, meme raison : beets reecrit les tags de
-                               toute la bibliotheque)
+                               est refuse (403), meme pour un admin.
   DELETION_TRASH_AFTER_DAYS   jours d'inactivite avant mise en corbeille (defaut: 30)
   DELETION_PURGE_AFTER_DAYS   jours en corbeille avant suppression definitive (defaut: 14)
   DELETION_CHECK_INTERVAL_HOURS  frequence du passage automatique (defaut: 24)
@@ -118,6 +120,7 @@ from pathlib import Path
 import beets_tagger
 import deletion
 import lidarr
+import navidrome_auth
 
 try:
     from mutagen import File as MutagenFile
@@ -145,6 +148,9 @@ MEDIA_URL_HOSTS = {
 }
 
 _jobs: dict[str, dict] = {}
+# Compte qui a demande chaque telechargement (pas dans le job lui-meme :
+# GET /downloads le renverrait a tout le monde).
+_job_owner: dict[str, str] = {}
 _jobs_lock = threading.Lock()
 _download_semaphore: threading.Semaphore | None = None
 
@@ -191,6 +197,21 @@ def _imports_dir() -> Path:
     d = Path(os.environ.get("MUSIC_DIR", "/music")) / "_manual-imports"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _max_active_jobs_per_user() -> int:
+    return int(os.environ.get("MAX_ACTIVE_JOBS_PER_USER", "20"))
+
+
+def _active_jobs_of(owner: str) -> int:
+    """Telechargements encore en attente ou en cours pour ce compte."""
+    with _jobs_lock:
+        return sum(
+            1
+            for job_id, who in _job_owner.items()
+            if who == owner
+            and _jobs.get(job_id, {}).get("status") in ("queued", "running")
+        )
 
 
 def _env_flag(name: str) -> bool:
@@ -677,15 +698,24 @@ def _run_job(
 class Handler(BaseHTTPRequestHandler):
     server_version = "VinlandDownloadWorker/1.0"
 
-    def _check_api_key(self) -> bool:
-        expected = os.environ.get("DOWNLOAD_WORKER_API_KEY")
-        if not expected:
-            self._send_json(
-                500, {"error": "DOWNLOAD_WORKER_API_KEY not configured on server"}
-            )
+    def _identify(self):
+        """Identite de l'appelant (voir navidrome_auth.py), ou None apres
+        avoir repondu 401."""
+        identity = navidrome_auth.identify(self.headers, "DOWNLOAD_WORKER_API_KEY")
+        if identity is None:
+            self._send_json(401, {"error": "authentification Navidrome requise"})
+        return identity
+
+    def _require_admin(self) -> bool:
+        """Routes de maintenance : un compte admin de Navidrome seulement.
+        L'ancienne cle partagee (lisible dans l'APK public) n'y donne plus
+        acces : elle permettait a n'importe qui de mettre la bibliotheque a
+        la corbeille ou de faire reecrire tous les tags."""
+        identity = self._identify()
+        if identity is None:
             return False
-        if self.headers.get("X-Api-Key", "") != expected:
-            self._send_json(401, {"error": "Invalid or missing X-Api-Key"})
+        if not identity.is_admin:
+            self._send_json(403, {"error": "reserve aux administrateurs Navidrome"})
             return False
         return True
 
@@ -704,10 +734,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"ok")
             return
 
-        if not self._check_api_key():
+        path = self.path.split("?", 1)[0]
+        if path.startswith("/maintenance/"):
+            if not self._require_admin():
+                return
+        elif self._identify() is None:
             return
 
-        path = self.path.split("?", 1)[0]
         if path == "/downloads":
             with _jobs_lock:
                 jobs = sorted(
@@ -916,9 +949,6 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def _handle_run_tag_scan(self) -> None:
-        if not _env_flag("TAG_SCAN_ENABLED"):
-            self._send_json(403, {"error": "scan des tags desactive sur le NAS"})
-            return
         job_id = uuid.uuid4().hex
         with _tag_jobs_lock:
             _tag_jobs[job_id] = {
@@ -940,19 +970,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/maintenance/run-deletion-check":
-            if not self._check_api_key():
+            if not self._require_admin():
                 return
             self._handle_run_deletion_check()
             return
 
         if self.path == "/maintenance/run-tag-scan":
-            if not self._check_api_key():
+            if not self._require_admin():
                 return
             self._handle_run_tag_scan()
             return
 
         if self.path == "/imports":
-            if not self._check_api_key():
+            if self._identify() is None:
                 return
             self._handle_import_upload()
             return
@@ -960,7 +990,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/downloads":
             self._send_json(404, {"error": "not found"})
             return
-        if not self._check_api_key():
+        identity = self._identify()
+        if identity is None:
+            return
+        owner = identity.username or "ancienne-cle"
+        if _active_jobs_of(owner) >= _max_active_jobs_per_user():
+            self._send_json(429, {"error": "trop de telechargements en attente"})
             return
 
         length = int(self.headers.get("Content-Length", 0))
@@ -993,6 +1028,7 @@ class Handler(BaseHTTPRequestHandler):
 
         job_id = uuid.uuid4().hex
         with _jobs_lock:
+            _job_owner[job_id] = owner
             _jobs[job_id] = {
                 "job_id": job_id,
                 "status": "queued",
@@ -1015,6 +1051,7 @@ class Handler(BaseHTTPRequestHandler):
                 oldest = min(_jobs.values(), key=lambda j: j["created_at"])
                 if oldest["status"] in ("done", "failed"):
                     del _jobs[oldest["job_id"]]
+                    _job_owner.pop(oldest["job_id"], None)
 
         threading.Thread(
             target=_run_job, args=(job_id, artist, title, album, url), daemon=True
@@ -1029,14 +1066,6 @@ def main():
     global _download_semaphore
 
     port = int(os.environ.get("PORT", "8090"))
-    if not os.environ.get("DOWNLOAD_WORKER_API_KEY"):
-        print(
-            "ERREUR: la variable d'environnement DOWNLOAD_WORKER_API_KEY doit etre "
-            "definie (cle partagee a coller aussi dans "
-            "lib/config/download_worker_config.dart cote app).",
-            file=sys.stderr,
-        )
-        sys.exit(1)
 
     _download_semaphore = threading.Semaphore(
         int(os.environ.get("MAX_CONCURRENT_DOWNLOADS", "2"))

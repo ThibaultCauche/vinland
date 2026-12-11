@@ -1,5 +1,5 @@
-"""Routes de maintenance coupees tant que le NAS ne les active pas : la cle
-X-Api-Key etant lisible dans l'APK public, n'importe qui pouvait mettre la
+"""Routes de maintenance : reservees aux admins Navidrome. La cle X-Api-Key
+etant lisible dans l'APK public, n'importe qui pouvait mettre la
 bibliotheque a la corbeille ou faire reecrire tous les tags (audit 12/2026)."""
 
 from __future__ import annotations
@@ -17,15 +17,19 @@ import server
 @pytest.fixture
 def base_url():
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()
 
 
-def _post(url: str) -> tuple[int, dict]:
+def _call(
+    url: str, method: str = "POST", headers=None, body: bytes = b""
+) -> tuple[int, dict]:
     req = urllib.request.Request(
-        url, data=b"", method="POST", headers={"X-Api-Key": "test"}
+        url,
+        data=body if method != "GET" else None,
+        method=method,
+        headers=headers or {},
     )
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -34,45 +38,91 @@ def _post(url: str) -> tuple[int, dict]:
         return err.code, json.loads(err.read() or b"{}")
 
 
-def test_un_inconnu_avec_la_cle_ne_peut_plus_lancer_la_suppression(
-    base_url, monkeypatch
+@pytest.fixture
+def no_side_effects(monkeypatch):
+    calls = {"deletion": 0, "tags": []}
+    monkeypatch.setattr(
+        server,
+        "_run_deletion_cycle",
+        lambda: calls.__setitem__("deletion", calls["deletion"] + 1) or {},
+    )
+    monkeypatch.setattr(
+        server, "_run_tag_scan_job", lambda job_id: calls["tags"].append(job_id)
+    )
+    monkeypatch.setattr(server.deletion, "_navidrome_creds_configured", lambda: True)
+    return calls
+
+
+def test_un_inconnu_avec_l_ancienne_cle_ne_peut_plus_lancer_la_suppression(
+    base_url, navidrome, monkeypatch, no_side_effects
 ):
-    monkeypatch.delenv("DELETION_ENABLED", raising=False)
-    called = []
-    monkeypatch.setattr(server, "_run_deletion_cycle", lambda: called.append(1))
-    status, _ = _post(f"{base_url}/maintenance/run-deletion-check")
+    monkeypatch.setenv("DELETION_ENABLED", "true")
+    status, _ = _call(
+        f"{base_url}/maintenance/run-deletion-check", headers={"X-Api-Key": "test"}
+    )
     assert status == 403
-    assert called == []
+    assert no_side_effects["deletion"] == 0
 
 
-def test_suppression_toujours_refusee_si_desactivee_explicitement(
-    base_url, monkeypatch
+def test_un_ami_sans_droits_admin_ne_peut_pas_lancer_la_suppression(
+    base_url, navidrome, monkeypatch, no_side_effects
+):
+    monkeypatch.setenv("DELETION_ENABLED", "true")
+    status, _ = _call(
+        f"{base_url}/maintenance/run-deletion-check",
+        headers=navidrome.subsonic_headers("bob", "b"),
+    )
+    assert status == 403
+    assert no_side_effects["deletion"] == 0
+
+
+def test_meme_l_admin_ne_lance_pas_la_suppression_desactivee_sur_le_nas(
+    base_url, navidrome, monkeypatch, no_side_effects
 ):
     monkeypatch.setenv("DELETION_ENABLED", "false")
-    called = []
-    monkeypatch.setattr(server, "_run_deletion_cycle", lambda: called.append(1))
-    status, _ = _post(f"{base_url}/maintenance/run-deletion-check")
-    assert status == 403
-    assert called == []
-
-
-def test_le_scan_des_tags_est_coupe_par_defaut(base_url, monkeypatch):
-    monkeypatch.delenv("TAG_SCAN_ENABLED", raising=False)
-    started = []
-    monkeypatch.setattr(
-        server, "_run_tag_scan_job", lambda job_id: started.append(job_id)
+    status, _ = _call(
+        f"{base_url}/maintenance/run-deletion-check",
+        headers=navidrome.subsonic_headers("alice", "a"),
     )
-    status, _ = _post(f"{base_url}/maintenance/run-tag-scan")
     assert status == 403
-    assert started == []
+    assert no_side_effects["deletion"] == 0
 
 
-def test_le_scan_des_tags_marche_quand_le_nas_l_active(base_url, monkeypatch):
-    monkeypatch.setenv("TAG_SCAN_ENABLED", "true")
-    started = []
-    monkeypatch.setattr(
-        server, "_run_tag_scan_job", lambda job_id: started.append(job_id)
+def test_l_admin_lance_la_suppression_quand_elle_est_activee(
+    base_url, navidrome, monkeypatch, no_side_effects
+):
+    monkeypatch.setenv("DELETION_ENABLED", "true")
+    status, _ = _call(
+        f"{base_url}/maintenance/run-deletion-check",
+        headers=navidrome.subsonic_headers("alice", "a"),
     )
-    status, body = _post(f"{base_url}/maintenance/run-tag-scan")
+    assert status == 200
+    assert no_side_effects["deletion"] == 1
+
+
+def test_le_scan_des_tags_est_reserve_a_l_admin(base_url, navidrome, no_side_effects):
+    status, _ = _call(
+        f"{base_url}/maintenance/run-tag-scan", headers={"X-Api-Key": "test"}
+    )
+    assert status == 403
+    status, _ = _call(
+        f"{base_url}/maintenance/run-tag-scan",
+        headers=navidrome.subsonic_headers("bob", "b"),
+    )
+    assert status == 403
+    status, body = _call(
+        f"{base_url}/maintenance/run-tag-scan",
+        headers=navidrome.subsonic_headers("alice", "a"),
+    )
     assert status in (200, 202)
     assert body["status"] == "queued"
+    assert len(no_side_effects["tags"]) == 1
+
+
+def test_l_apercu_de_la_corbeille_est_aussi_reserve_a_l_admin(base_url, navidrome):
+    status, _ = _call(
+        f"{base_url}/maintenance/trash",
+        method="GET",
+        headers=navidrome.subsonic_headers("bob", "b"),
+    )
+    assert status == 403

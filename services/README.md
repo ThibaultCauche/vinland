@@ -87,10 +87,22 @@ le jour ou tu bascules (voir « Premiere bascule » plus haut). En attendant,
 pour mettre a jour un service, copier ses fichiers `.py` dans son dossier
 compose sur le NAS puis `docker compose up -d --build` dans ce dossier.
 
-## Routes de maintenance du download-worker
+## Authentification
 
-`POST /maintenance/run-deletion-check` (suppression des morceaux inactifs)
-et `POST /maintenance/run-tag-scan` (beets sur toute la bibliotheque)
-repondent 403 tant que `DELETION_ENABLED` / `TAG_SCAN_ENABLED` ne valent
-pas `true` dans `.env`. Raison : la cle `X-Api-Key` est lisible dans l'APK
-public, n'importe qui pouvait donc mettre la musique a la corbeille.
+Les apps a jour s'identifient avec leur compte Navidrome (en-tetes
+`X-Subsonic-User` / `X-Subsonic-Token` / `X-Subsonic-Salt`, ou
+`X-Subsonic-ApiKey`), verifie par chaque service aupres de Navidrome
+(`navidrome_auth.py`, meme fichier dans chaque service, la CI verifie qu'il ne
+diverge pas). Chacun ne lit que sa boite de partages et ne change que sa
+photo. Les routes `/maintenance/*` du worker sont reservees aux comptes admin
+de Navidrome, et la suppression automatique reste en plus coupee tant que
+`DELETION_ENABLED` ne vaut pas `true`.
+
+L'ancienne cle `X-Api-Key` (lisible dans les anciennes versions de l'app)
+reste acceptee tant que `ACCEPT_LEGACY_API_KEY=true`, sans jamais donner les
+droits admin. A passer a `false` quand tous les appareils ont la nouvelle
+version.
+
+Les retours envoyes depuis l'app passent par `POST /feedback` de share-inbox,
+qui les relaie au webhook Discord (`DISCORD_WEBHOOK_URL`, sur le NAS
+seulement).

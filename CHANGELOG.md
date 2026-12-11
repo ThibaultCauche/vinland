@@ -14,6 +14,11 @@ commit.
   des tags de toute la bibliothèque ne peuvent plus être lancés à
   distance tant qu'ils ne sont pas activés sur le NAS. La clé de l'app
   étant lisible dans l'APK public, n'importe qui pouvait les déclencher.
+- Plus aucune clé des services du NAS ni webhook Discord dans l'app :
+  les photos de profil, les partages entre amis, les téléchargements et
+  les retours sont authentifiés avec ton compte Navidrome. Chacun ne lit
+  que ses propres partages et ne change que sa propre photo ; la
+  maintenance de la bibliothèque est réservée aux admins.
 
 ### Modifié
 - Le code des services du NAS (téléchargements, partages, avatars) est
