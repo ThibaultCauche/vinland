@@ -250,13 +250,19 @@ class FakeJamService implements JamService {
 
   @override
   void sendCommand(String action,
-      {String? trackId, int? positionMs, String? deviceName}) {
+      {String? trackId,
+      int? positionMs,
+      String? deviceName,
+      List<String>? trackIds}) {
     if (_isHost || !_active) return;
     sentCommands.add(trackId == null ? action : '$action:$trackId');
     relay._command(
       this,
       JamCommandMessage(action,
-          trackId: trackId, positionMs: positionMs, deviceName: deviceName),
+          trackId: trackId,
+          positionMs: positionMs,
+          deviceName: deviceName,
+          trackIds: trackIds),
     );
   }
 

@@ -14,6 +14,14 @@ commit.
   téléchargé) n'est plus rangé tout en bas de la liste. Il apparaît en
   haut, à la date de son like ; les titres déjà mal rangés se remettent
   en place à la prochaine ouverture de l'app.
+- Bluetooth : brancher un casque ou une voiture de confiance relance
+  vraiment la musique. Avant, la notification « Reprise de la lecture »
+  s'affichait puis rien ne se passait.
+- Plusieurs appareils : choisir un titre sur le téléphone pendant que le
+  PC est ouvert mais en pause le joue sur le téléphone, plus sur le PC.
+- Plusieurs appareils : « Reprendre ici » garde toute la file d'attente,
+  et un titre choisi à distance garde la suite de son album ou de sa
+  playlist (avant, il ne restait qu'une musique dans la file).
 
 ## [2.4.0] - 2026-12-09
 

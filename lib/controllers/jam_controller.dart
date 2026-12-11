@@ -128,6 +128,10 @@ class JamController extends ChangeNotifier {
   bool remoteIsPlaying = false;
   String? remoteDeviceName;
   Duration? remotePosition;
+
+  /// File d'attente de l'appareil hote (titres a venir), recue avec son
+  /// etat : reprise par « Reprendre ici » (voir takeOverPersonalSync).
+  List<Track> remoteQueue = const [];
   bool get isPersonalSyncParticipant =>
       _personalSyncMode && isActive && !isHost;
   bool get isPersonalSyncHost => _personalSyncMode && isHost;
@@ -163,15 +167,21 @@ class JamController extends ChangeNotifier {
   // Chaque methode renvoie true quand le Jam a pris l'action en charge (ou
   // l'a ignoree) : AppState ne doit alors PAS la transmettre au lecteur.
 
-  bool interceptPlayTrack(Track track) {
+  bool interceptPlayTrack(Track track, {List<Track>? trackList}) {
     // Participant de synchro perso (voir isPersonalSyncParticipant) : ne
     // joue jamais ce titre localement (ce qui aurait silencieusement pris
     // le role d'hote, voir onLocalTrackStarted) -- demande plutot a
     // l'appareil deja actif de le jouer, lui (retour utilisateur : "vice
     // versa", changer de titre depuis n'importe quel appareil doit piloter
     // celui qui joue vraiment, pas en prendre le controle).
+    //
+    // Sauf si l'autre appareil est en pause (PC resté ouvert sans rien
+    // jouer) : choisir un titre sur cet appareil le joue ici, et cet
+    // appareil prend la main (voir onLocalTrackStarted). Retour
+    // utilisateur, 2026-12-11 : « ça lance toujours sur mon PC ».
     if (isPersonalSyncParticipant && !_applyingJamState) {
-      remotePlayTrack(track);
+      if (!remoteIsPlaying) return false;
+      remotePlayTrack(track, trackList: trackList);
       return true;
     }
     return _followsHost;
@@ -601,6 +611,11 @@ class JamController extends ChangeNotifier {
     remoteIsPlaying = msg.isPlaying;
     remoteDeviceName = msg.deviceName;
     remotePosition = Duration(milliseconds: msg.positionMs);
+    // L'hote n'envoie sa file que quand elle change : on garde la derniere.
+    if (msg.queueIds != null) {
+      remoteQueue =
+          msg.queueIds!.map(_tracks.findById).whereType<Track>().toList();
+    }
     _notify();
   }
 
@@ -609,6 +624,7 @@ class JamController extends ChangeNotifier {
     remoteIsPlaying = false;
     remoteDeviceName = null;
     remotePosition = null;
+    remoteQueue = const [];
   }
 
   Future<void> _leavePersonalSync() async {
@@ -639,7 +655,11 @@ class JamController extends ChangeNotifier {
     final track = remoteTrack;
     if (track == null) return;
     final resumePosition = remotePosition;
-    await _playback.playTrack(track);
+    // Reprend aussi la file de l'autre appareil : sans elle, la file ne
+    // contenait plus que ce titre (retour utilisateur, 2026-12-11).
+    final upcoming = remoteQueue;
+    await _playback.playTrack(track,
+        trackList: upcoming.isEmpty ? null : [track, ...upcoming]);
     if (resumePosition != null && resumePosition > Duration.zero) {
       _playback.seek(resumePosition);
     }
@@ -724,7 +744,12 @@ class JamController extends ChangeNotifier {
         final track =
             cmd.trackId == null ? null : _tracks.findById(cmd.trackId!);
         if (track == null) return;
-        unawaited(_playback.playTrack(track));
+        // Contexte du titre (album, playlist...) : toute la suite passe
+        // dans la file, comme si on l'avait choisi ici.
+        final context =
+            cmd.trackIds?.map(_tracks.findById).whereType<Track>().toList();
+        unawaited(_playback.playTrack(track,
+            trackList: context == null || context.isEmpty ? null : context));
         break;
       case 'seek':
         if (cmd.positionMs == null) return;
@@ -784,9 +809,26 @@ class JamController extends ChangeNotifier {
   /// au lieu de simplement piloter l'appareil deja actif, ce qui n'est pas
   /// ce qu'on attend d'une vraie ecoute Spotify Connect-like entre
   /// plusieurs appareils du meme compte (retour utilisateur).
-  void remotePlayTrack(Track track) {
+  void remotePlayTrack(Track track, {List<Track>? trackList}) {
     if (!isPersonalSyncParticipant) return;
-    _jam.sendCommand('play_track', trackId: track.id);
+    _jam.sendCommand('play_track',
+        trackId: track.id, trackIds: _contextIds(track, trackList));
+  }
+
+  /// Contexte envoye avec 'play_track', borne pour rester loin de la
+  /// taille maximale d'un message du relais (256 Ko) : jusqu'a
+  /// [maxRemoteContext] titres a partir de celui choisi.
+  static const maxRemoteContext = 2000;
+
+  static List<String>? _contextIds(Track track, List<Track>? trackList) {
+    if (trackList == null || trackList.isEmpty) return null;
+    final start = trackList.indexWhere((t) => t.id == track.id);
+    final from = start < 0 ? 0 : start;
+    return trackList
+        .skip(from)
+        .take(maxRemoteContext)
+        .map((t) => t.id)
+        .toList();
   }
 
   @override
