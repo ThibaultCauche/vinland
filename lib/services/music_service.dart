@@ -23,6 +23,8 @@ import 'offline/offline_covers.dart';
 import 'offline/offline_downloader.dart';
 import 'personal_sync_secret.dart';
 import 'sharing_consent.dart';
+import '../domain/like_sync.dart';
+import '../data/cache/atomic_json_file.dart';
 
 /// Fusionne un titre fraichement recu du serveur (Navidrome) avec l'etat
 /// local deja connu (cache) et le statut "starred" -- coeur de
@@ -754,13 +756,7 @@ class MusicService {
       // pas le remettre a sa position d'avant l'unlike (retour utilisateur).
       track.dateAdded = DateTime.now();
     }
-    if (track.id.startsWith('navidrome_')) {
-      if (track.isLiked) {
-        await _navidrome.starTrack(track.id);
-      } else {
-        await _navidrome.unstarTrack(track.id);
-      }
-    }
+    await _pushLike(track.id, track.isLiked);
     _debouncedSave();
     _syncLikesMirror();
   }
@@ -779,12 +775,78 @@ class MusicService {
       // Meme raison que toggleLike : un titre qu'on relike doit remonter
       // en tete de la liste, pas garder son ancienne date.
       track.dateAdded = DateTime.now();
-      if (track.id.startsWith('navidrome_')) {
-        await _navidrome.starTrack(track.id);
-      }
+      await _pushLike(track.id, true);
     }
     _debouncedSave();
     _syncLikesMirror();
+  }
+
+  /// Likes/retraits pas encore confirmes par le NAS et titres likes sur le
+  /// NAS a la derniere synchro (voir LikeSyncState).
+  LikeSyncState _likeSync = LikeSyncState();
+
+  @visibleForTesting
+  LikeSyncState get likeSyncState => _likeSync;
+
+  String get _likeSyncFileName => 'likes_sync$_accountSuffix.json';
+
+  Future<AtomicJsonFile> _likeSyncFile(String fileName) async {
+    final root = await (_storageRoot ?? getApplicationSupportDirectory)();
+    return AtomicJsonFile(p.join(root.path, 'userdata', fileName));
+  }
+
+  Future<void> _loadLikeSync() async {
+    final fileName = _likeSyncFileName;
+    try {
+      final read = await (await _likeSyncFile(fileName)).read();
+      _likeSync =
+          read == null ? LikeSyncState() : LikeSyncState.fromJson(read.data);
+    } catch (e) {
+      debugPrint('LIKES SYNC illisible: $e');
+      _likeSync = LikeSyncState();
+    }
+  }
+
+  Future<void> _saveLikeSync() async {
+    final fileName = _likeSyncFileName;
+    final data = _likeSync.toJson();
+    try {
+      await (await _likeSyncFile(fileName)).write(data);
+    } catch (e) {
+      debugPrint('LIKES SYNC non enregistre: $e');
+    }
+  }
+
+  /// Envoie un like ou un retrait au NAS. S'il n'arrive pas (pas de reseau,
+  /// NAS injoignable), il est garde et renvoye a la synchro suivante (voir
+  /// [flushPendingLikes]) au lieu d'etre perdu.
+  Future<void> _pushLike(String trackId, bool liked) async {
+    if (!trackId.startsWith('navidrome_')) return;
+    _likeSync.pending[trackId] = liked;
+    final ok = liked
+        ? await _navidrome.starTrack(trackId)
+        : await _navidrome.unstarTrack(trackId);
+    // Un second appui pendant l'envoi a pu changer l'intention : on ne
+    // retire que si c'est bien celle-ci qui est arrivee.
+    if (ok && _likeSync.pending[trackId] == liked) {
+      _likeSync.pending.remove(trackId);
+    }
+    await _saveLikeSync();
+  }
+
+  /// Renvoie au NAS les likes et retraits faits hors-ligne. Ceux qui
+  /// echouent encore restent en attente.
+  Future<void> flushPendingLikes() async {
+    if (_likeSync.pending.isEmpty || !_navidrome.isConnected) return;
+    for (final entry in Map.of(_likeSync.pending).entries) {
+      final ok = entry.value
+          ? await _navidrome.starTrack(entry.key)
+          : await _navidrome.unstarTrack(entry.key);
+      if (ok && _likeSync.pending[entry.key] == entry.value) {
+        _likeSync.pending.remove(entry.key);
+      }
+    }
+    await _saveLikeSync();
   }
 
   Timer? _likesMirrorDebounce;
@@ -1276,6 +1338,7 @@ class MusicService {
   }
 
   Future _loadFromCache() async {
+    await _loadLikeSync();
     final LoadedCache loaded;
     try {
       loaded = await (await _cacheStore()).load();
@@ -1464,8 +1527,11 @@ class MusicService {
     // Recuperes avant les titres (requetes uniques, rapides) pour pouvoir
     // reconcilier chaque lot de titres avec son statut like/date des son
     // arrivee, plutot qu'en une seule passe finale sur toute la liste.
-    final starredMap =
-        await _navidrome.fetchStarredTrackIds(); // Map<String, DateTime?>
+    await flushPendingLikes();
+    // null = NAS injoignable : les retraits faits ailleurs ne sont alors pas
+    // appliques (voir applyServerLikeChanges plus bas).
+    final fetchedStarred = await _navidrome.tryFetchStarredTrackIds();
+    final starredMap = fetchedStarred ?? <String, DateTime?>{};
     final starredAlbumIds = await _navidrome.fetchStarredAlbumIds();
 
     // Etat perso enregistre d'abord (couvre les titres absents de la
@@ -1539,6 +1605,12 @@ class MusicService {
 
     _navidromeTracks = fresh;
     _navidromeTracksView = null;
+    // L'etat local gagne dans reconcileTrack : les retraits faits sur un
+    // autre appareil depuis la derniere synchro sont appliques ici.
+    if (fetchedStarred != null) {
+      applyServerLikeChanges(_navidromeTracks, fetchedStarred, _likeSync);
+      await _saveLikeSync();
+    }
     _allTracks = List.from(_navidromeTracks);
     rebuildAlbums();
     applyAlbumStarred();
@@ -1635,7 +1707,11 @@ class MusicService {
   /// si cette synchro legere tombe pendant l'import.
   Future<void> lightSync() async {
     debugPrint('LIGHT SYNC (pas de refetch complet)...');
-    final starredTracks = await _navidrome.fetchStarredTracks();
+    await flushPendingLikes();
+    final starredTracks = await _navidrome.tryFetchStarredTracks();
+    // NAS injoignable : surtout ne rien conclure d'une liste vide (tous les
+    // likes seraient pris pour des retraits faits ailleurs).
+    if (starredTracks == null) return;
     final starredMap = {for (final t in starredTracks) t.id: t.dateAdded};
     final starredAlbumIds = await _navidrome.fetchStarredAlbumIds();
 
@@ -1663,7 +1739,8 @@ class MusicService {
     // de syncRecentlyAdded sans son like.
     await syncRecentlyAdded();
 
-    var changed = adoptServerLikes(_allTracks, starredMap);
+    var changed = applyServerLikeChanges(_allTracks, starredMap, _likeSync);
+    await _saveLikeSync();
     // Like fait ailleurs (ex: app PC) sur un titre que cet appareil ne
     // connait pas encore -- sinon invisible jusqu'a la prochaine synchro
     // complete (6h).

@@ -403,18 +403,29 @@ class DownloadWorkerService {
     String jobId, {
     Duration pollInterval = const Duration(seconds: 3),
     Duration timeout = maxJobDuration,
+    int maxMissedPolls = 10,
     void Function(DownloadJobStatus status)? onStatus,
   }) async {
     final deadline = DateTime.now().add(timeout);
+    // Une coupure (passage Wi-Fi vers 4G, tunnel) ne doit pas faire croire
+    // a un echec alors que le NAS continue le telechargement : on n'abandonne
+    // qu'apres [maxMissedPolls] controles sans reponse d'affilee (~30 s).
+    var missed = 0;
     while (DateTime.now().isBefore(deadline)) {
       final status = await getJobStatus(jobId);
-      if (status != null) onStatus?.call(status);
       if (status == null) {
-        return const DownloadJobStatus(
-          state: DownloadJobState.failed,
-          error: 'Service de téléchargement injoignable',
-        );
+        missed++;
+        if (missed >= maxMissedPolls) {
+          return const DownloadJobStatus(
+            state: DownloadJobState.failed,
+            error: 'Service de téléchargement injoignable',
+          );
+        }
+        await Future.delayed(pollInterval);
+        continue;
       }
+      missed = 0;
+      onStatus?.call(status);
       if (status.state == DownloadJobState.done ||
           status.state == DownloadJobState.failed) {
         return status;
