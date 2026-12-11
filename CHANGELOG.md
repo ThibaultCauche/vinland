@@ -9,6 +9,16 @@ commit.
 
 ## [Non publié]
 
+### Sécurité
+- Services du NAS : la suppression automatique des morceaux et le scan
+  des tags de toute la bibliothèque ne peuvent plus être lancés à
+  distance tant qu'ils ne sont pas activés sur le NAS. La clé de l'app
+  étant lisible dans l'APK public, n'importe qui pouvait les déclencher.
+
+### Modifié
+- Le code des services du NAS (téléchargements, partages, avatars) est
+  maintenant dans le dépôt, sous `services/`, avec ses tests en CI.
+
 ## [2.4.1] - 2026-12-10
 
 ### Corrigé
