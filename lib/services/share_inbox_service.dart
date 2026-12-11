@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/share_inbox_config.dart';
+import 'service_auth.dart';
 
 /// Un partage recu, tel que renvoye par GET /shares/<username> (voir
 /// services/share-inbox/server.py).
@@ -39,8 +40,8 @@ class ReceivedShare {
 /// CIBLE a un ami precis (contrairement au partage externe de
 /// deep_link_service.dart, qui compte sur un outil tiers -- SMS/WhatsApp --
 /// pour faire passer le lien). Meme principe que AvatarService/
-/// DownloadWorkerService : cle partagee cote config gitignoree, service
-/// maison fait le reste.
+/// DownloadWorkerService : authentifie par le compte Navidrome (voir
+/// ServiceAuth), chacun ne lit que sa boite.
 class ShareInboxService {
   bool get isConfigured => kShareInboxBaseUrl.isNotEmpty;
 
@@ -59,7 +60,7 @@ class ShareInboxService {
             Uri.parse('$kShareInboxBaseUrl/shares'),
             headers: {
               'Content-Type': 'application/json',
-              'X-Api-Key': kShareInboxApiKey,
+              ...ServiceAuth.headers(),
             },
             body: jsonEncode({
               'to': to,
@@ -80,10 +81,12 @@ class ShareInboxService {
   Future<List<ReceivedShare>> fetchShares(String username) async {
     if (!isConfigured) return [];
     try {
-      final response = await http.get(
-        Uri.parse('$kShareInboxBaseUrl/shares/$username'),
-        headers: {'X-Api-Key': kShareInboxApiKey},
-      ).timeout(const Duration(seconds: 15));
+      final response = await http
+          .get(
+            Uri.parse('$kShareInboxBaseUrl/shares/$username'),
+            headers: ServiceAuth.headers(),
+          )
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return [];
       final raw = jsonDecode(response.body) as List;
       return raw
@@ -97,10 +100,12 @@ class ShareInboxService {
   Future<void> dismissShare(String username, String shareId) async {
     if (!isConfigured) return;
     try {
-      await http.delete(
-        Uri.parse('$kShareInboxBaseUrl/shares/$username/$shareId'),
-        headers: {'X-Api-Key': kShareInboxApiKey},
-      ).timeout(const Duration(seconds: 15));
+      await http
+          .delete(
+            Uri.parse('$kShareInboxBaseUrl/shares/$username/$shareId'),
+            headers: ServiceAuth.headers(),
+          )
+          .timeout(const Duration(seconds: 15));
     } catch (_) {
       // Best-effort : au pire le partage reapparait au prochain
       // rechargement, pas grave (l'utilisateur peut re-ignorer).

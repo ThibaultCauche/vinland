@@ -3,7 +3,9 @@
 Boite de reception des partages cibles : un ami envoie un titre, un album ou
 une playlist a un autre ami precis, qui le retrouve dans l'app.
 
-> Le code (`server.py`) doit encore etre copie ici depuis le NAS : voir
-> « Ajouter le code des services » dans `services/README.md`.
-
 Client dans l'app : `lib/services/share_inbox_service.dart`.
+
+Routes : `POST /shares`, `GET /shares/<user>`, `DELETE /shares/<user>/<id>` (toutes avec la cle `X-Api-Key`).
+Variables : `SHARE_INBOX_API_KEY` (obligatoire), `SHARES_DIR` (defaut `./data`), `PORT` (defaut 8086).
+
+Aucune dependance : seulement la bibliotheque standard de Python.
