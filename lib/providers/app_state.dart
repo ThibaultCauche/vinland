@@ -588,12 +588,6 @@ class AppState extends ChangeNotifier
       await jamSyncSettings.load(prefs);
       await _player.restore(prefs);
 
-      if (!kIsWeb && Platform.isAndroid) {
-        BluetoothTrustedDevicesService().onTrustedDeviceConnected(() {
-          if (!isPlaying) togglePlayPause();
-        });
-      }
-
       // Charge les identifiants (I/O local sur le secure storage, pas de
       // reseau) AVANT le premier rendu : sinon hasCredentials/isLoggedIn
       // restent faux le temps de cette lecture et l'ecran de connexion
@@ -605,6 +599,17 @@ class AppState extends ChangeNotifier
       // tant que rien ne jouait.
       _refreshRestoredCoverColor();
       _jamCtl.startPersonalSyncPolling();
+
+      // Reprise au branchement d'un casque/voiture de confiance : apres les
+      // identifiants, sans lesquels le dernier titre n'a pas d'URL.
+      if (!kIsWeb && Platform.isAndroid) {
+        final bluetooth = BluetoothTrustedDevicesService();
+        bluetooth.onTrustedDeviceConnected(
+            () => unawaited(_resumeFromBluetooth(bluetooth)));
+        if (await bluetooth.consumePendingResume()) {
+          unawaited(_resumeFromBluetooth(bluetooth));
+        }
+      }
     } catch (e, stack) {
       debugPrint('AppState.initialize failed, showing app anyway: $e\n$stack');
     } finally {
@@ -849,7 +854,7 @@ class AppState extends ChangeNotifier
   Future<void> playTrack(Track track, {List<Track>? trackList}) async {
     // Participant de Jam ou de synchro perso : voir
     // JamController.interceptPlayTrack.
-    if (_jamCtl.interceptPlayTrack(track)) return;
+    if (_jamCtl.interceptPlayTrack(track, trackList: trackList)) return;
     await _player.playTrack(track, trackList: trackList);
   }
 
@@ -876,6 +881,28 @@ class AppState extends ChangeNotifier
             jamSessionId: isJamHost ? jamSessionId : null);
       }
     });
+  }
+
+  /// Un appareil Bluetooth de confiance vient de se connecter : relance la
+  /// derniere ecoute sur CET appareil (jamais a distance sur le PC, meme en
+  /// synchro perso), puis previent le service natif qui attend.
+  Future<void> _resumeFromBluetooth(
+      BluetoothTrustedDevicesService bluetooth) async {
+    var started = false;
+    try {
+      if (isPersonalSyncParticipant) {
+        await takeOverPersonalSync();
+        started = true;
+      } else if (isPlaying) {
+        started = true;
+      } else if (currentTrack != null) {
+        togglePlayPause();
+        started = true;
+      }
+    } catch (e) {
+      debugPrint('Reprise Bluetooth impossible : $e');
+    }
+    await bluetooth.reportResumeDone(started);
   }
 
   void togglePlayPause() {

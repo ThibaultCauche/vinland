@@ -6,8 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import io.flutter.embedding.engine.FlutterEngineCache
-import io.flutter.plugin.common.MethodChannel
 
 /**
  * Declaree statiquement dans le manifest : recoit ACL_CONNECTED meme si
@@ -37,18 +35,10 @@ class BluetoothConnectReceiver : BroadcastReceiver() {
         val trusted = BluetoothTrustedDevices.getTrustedMacs(context)
         if (!trusted.contains(address)) return
 
-        // L'app tourne deja dans ce process (ouverte au moins une fois depuis
-        // le dernier redemarrage) : pas besoin (et risque de double lecture)
-        // de demarrer un second FlutterEngine headless par-dessus, mais il
-        // faut quand meme prevenir le Dart deja en cours d'execution, sinon
-        // rien ne se passe quand l'app est ouverte au moment du branchement.
-        val runningEngine = FlutterEngineCache.getInstance().get(MainActivity.MAIN_ENGINE_ID)
-        if (runningEngine != null) {
-            MethodChannel(runningEngine.dartExecutor.binaryMessenger, "vinland/bluetooth_devices")
-                .invokeMethod("trustedDeviceConnected", null)
-            return
-        }
-
+        // Toujours par le service, meme si l'app tourne deja : lancer la
+        // lecture depuis l'arriere-plan demande un foreground service actif,
+        // et c'est la reception de cette broadcast qui nous autorise a en
+        // demarrer un. Le service previent l'app si elle tourne deja.
         val serviceIntent = Intent(context, ResumePlaybackService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(serviceIntent)
