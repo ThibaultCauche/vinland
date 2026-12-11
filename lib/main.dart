@@ -103,7 +103,15 @@ Future<void> main() async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       // Necessaire sur Android 13+ pour que la notification de lecture
       // (et donc le foreground service audio) puisse s'afficher correctement.
-      await Permission.notification.request();
+      //
+      // try : l'app peut demarrer sans ecran (reprise au Bluetooth, voir
+      // ResumePlaybackService.kt), et sans activite ces demandes echouent.
+      // Elles ne doivent pas arreter main() pour autant.
+      try {
+        await Permission.notification.request();
+      } catch (e) {
+        debugPrint('Permission notification non demandee : $e');
+      }
       // Vinland est installe en sideload (zip/APK telecharge, pas le Play
       // Store) : contrairement a Spotify, qui beneficie sur beaucoup d'OEM
       // (Samsung, Xiaomi...) d'une liste blanche automatique des apps Play
@@ -114,7 +122,11 @@ Future<void> main() async {
       // demande donc explicitement l'exemption ici (popup systeme standard)
       // au lieu de compter sur l'utilisateur pour la trouver lui-meme dans
       // les reglages -- no-op silencieux si deja accordee/refusee.
-      await Permission.ignoreBatteryOptimizations.request();
+      try {
+        await Permission.ignoreBatteryOptimizations.request();
+      } catch (e) {
+        debugPrint('Exemption batterie non demandee : $e');
+      }
     }
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {

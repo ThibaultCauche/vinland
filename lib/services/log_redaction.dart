@@ -20,8 +20,7 @@ String redactSecrets(String message) =>
 
 /// Remplace debugPrint par une version qui masque les secrets, pour tous
 /// les appels existants d'un coup (y compris ceux des paquets tiers). A
-/// appeler une fois au tout debut de chaque point d'entree Dart (main et
-/// bluetoothResumeMain).
+/// appeler une fois au tout debut de main().
 void installRedactingDebugPrint() {
   final original = debugPrint;
   debugPrint = (String? message, {int? wrapWidth}) {

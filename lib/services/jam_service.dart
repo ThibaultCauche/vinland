@@ -72,8 +72,13 @@ class JamCommandMessage {
   final String? trackId;
   final int? positionMs;
   final String? deviceName;
+
+  /// 'play_track' : le contexte (album, playlist, titres likes...) dans
+  /// lequel le titre a ete choisi, pour que l'hote reconstruise toute la
+  /// file d'attente au lieu de ne jouer que ce titre.
+  final List<String>? trackIds;
   const JamCommandMessage(this.action,
-      {this.trackId, this.positionMs, this.deviceName});
+      {this.trackId, this.positionMs, this.deviceName, this.trackIds});
 }
 
 /// Connexion au relais Jam vue par JamController : une seule session a la
@@ -142,7 +147,10 @@ abstract class JamService {
   });
 
   void sendCommand(String action,
-      {String? trackId, int? positionMs, String? deviceName});
+      {String? trackId,
+      int? positionMs,
+      String? deviceName,
+      List<String>? trackIds});
 
   void sendTransferHost(String targetUsername);
 
@@ -341,6 +349,7 @@ class WebSocketJamService implements JamService {
           trackId: msg['trackId'] as String?,
           positionMs: msg['positionMs'] as int?,
           deviceName: msg['deviceName'] as String?,
+          trackIds: (msg['trackIds'] as List?)?.whereType<String>().toList(),
         ));
         break;
       case 'host_transferred':
@@ -376,7 +385,10 @@ class WebSocketJamService implements JamService {
   /// commandStream cote hote) -- reserve aux participants.
   @override
   void sendCommand(String action,
-      {String? trackId, int? positionMs, String? deviceName}) {
+      {String? trackId,
+      int? positionMs,
+      String? deviceName,
+      List<String>? trackIds}) {
     if (_isHost || _channel == null) return;
     _channel!.sink.add(jsonEncode({
       'v': JamService.protocolVersion,
@@ -385,6 +397,7 @@ class WebSocketJamService implements JamService {
       if (trackId != null) 'trackId': trackId,
       if (positionMs != null) 'positionMs': positionMs,
       if (deviceName != null) 'deviceName': deviceName,
+      if (trackIds != null) 'trackIds': trackIds,
     }));
   }
 

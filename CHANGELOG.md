@@ -16,10 +16,22 @@ commit.
   renvoyé au NAS dès que le réseau revient, même après un redémarrage.
 - Une courte coupure réseau pendant un téléchargement ne l'affiche plus
   en échec alors que le NAS le termine.
+
+## [2.4.1] - 2026-12-10
+
+### Corrigé
 - « Titres likés » : un titre liké sur un autre appareil (ou tout juste
   téléchargé) n'est plus rangé tout en bas de la liste. Il apparaît en
   haut, à la date de son like ; les titres déjà mal rangés se remettent
   en place à la prochaine ouverture de l'app.
+- Bluetooth : brancher un casque ou une voiture de confiance relance
+  vraiment la musique. Avant, la notification « Reprise de la lecture »
+  s'affichait puis rien ne se passait.
+- Plusieurs appareils : choisir un titre sur le téléphone pendant que le
+  PC est ouvert mais en pause le joue sur le téléphone, plus sur le PC.
+- Plusieurs appareils : « Reprendre ici » garde toute la file d'attente,
+  et un titre choisi à distance garde la suite de son album ou de sa
+  playlist (avant, il ne restait qu'une musique dans la file).
 
 ## [2.4.0] - 2026-12-09
 
@@ -531,7 +543,8 @@ Première version publiée par le workflow de release GitHub Actions.
 - Première version : lecture depuis Navidrome, bibliothèque, page Amis,
   reprise auto Bluetooth, retours via Discord, auto-update Windows.
 
-[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...HEAD
+[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/ThibaultCauche/vinland/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ThibaultCauche/vinland/compare/v2.1.1...v2.2.0
