@@ -504,8 +504,14 @@ class NavidromeService {
   Future<bool> unstarTrack(String trackId) =>
       _write('unstarTrack', () => _client.unstar(id: _cleanId(trackId)));
 
-  Future<Map<String, DateTime?>> fetchStarredTrackIds() async {
-    if (!isConnected) return {};
+  Future<Map<String, DateTime?>> fetchStarredTrackIds() async =>
+      await tryFetchStarredTrackIds() ?? {};
+
+  /// Comme [fetchStarredTrackIds], mais null si le NAS n'a pas repondu :
+  /// a distinguer d'un compte sans aucun like (voir
+  /// MusicService.applyServerLikeChanges).
+  Future<Map<String, DateTime?>?> tryFetchStarredTrackIds() async {
+    if (!isConnected) return null;
     try {
       final starred = await _client.starred2();
       return {
@@ -516,7 +522,7 @@ class NavidromeService {
       };
     } on SubsonicException catch (e) {
       debugPrint('fetchStarred error: $e');
-      return {};
+      return null;
     }
   }
 
@@ -524,8 +530,12 @@ class NavidromeService {
   /// renvoie deja) : permet d'adopter un like fait sur un autre appareil
   /// pour un titre que cet appareil ne connait pas encore (voir
   /// MusicService.lightSync).
-  Future<List<Track>> fetchStarredTracks() async {
-    if (!isConnected) return [];
+  Future<List<Track>> fetchStarredTracks() async =>
+      await tryFetchStarredTracks() ?? [];
+
+  /// Comme [fetchStarredTracks], mais null si le NAS n'a pas repondu.
+  Future<List<Track>?> tryFetchStarredTracks() async {
+    if (!isConnected) return null;
     try {
       final starred = await _client.starred2();
       return [
@@ -537,7 +547,7 @@ class NavidromeService {
       ];
     } on SubsonicException catch (e) {
       debugPrint('fetchStarredTracks error: $e');
-      return [];
+      return null;
     }
   }
 

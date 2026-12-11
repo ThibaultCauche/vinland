@@ -10,6 +10,12 @@ commit.
 ## [Non publié]
 
 ### Corrigé
+- Likes entre appareils : un titre retiré des likes sur le PC est aussi
+  retiré sur le téléphone (et inversement) à la synchro suivante.
+- Un like ou un retrait fait sans réseau n'est plus perdu : il est
+  renvoyé au NAS dès que le réseau revient, même après un redémarrage.
+- Une courte coupure réseau pendant un téléchargement ne l'affiche plus
+  en échec alors que le NAS le termine.
 - « Titres likés » : un titre liké sur un autre appareil (ou tout juste
   téléchargé) n'est plus rangé tout en bas de la liste. Il apparaît en
   haut, à la date de son like ; les titres déjà mal rangés se remettent
