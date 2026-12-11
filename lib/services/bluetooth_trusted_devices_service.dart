@@ -33,13 +33,31 @@ class BluetoothTrustedDevicesService {
     await _channel.invokeMethod('setTrustedDevices', addresses.toList());
   }
 
-  /// Appele par BluetoothConnectReceiver (cote natif) quand un appareil de
-  /// confiance se connecte alors que l'app tourne deja -- dans ce cas le
-  /// receiver ne demarre pas de FlutterEngine headless, donc c'est le seul
-  /// moyen de declencher la reprise de lecture.
+  /// Appele par ResumePlaybackService (cote natif) quand un appareil de
+  /// confiance se connecte alors que l'app tourne deja.
   void onTrustedDeviceConnected(void Function() callback) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'trustedDeviceConnected') callback();
     });
+  }
+
+  /// Vrai une seule fois si l'app vient d'etre demarree (sans ecran) par un
+  /// appareil Bluetooth de confiance : il faut alors reprendre la lecture.
+  Future<bool> consumePendingResume() async {
+    try {
+      return await _channel.invokeMethod<bool>('consumePendingResume') ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Previent le cote natif que la reprise est lancee (ou abandonnee) : il
+  /// retire alors sa notification « Reprise de la lecture ».
+  Future<void> reportResumeDone(bool started) async {
+    try {
+      await _channel.invokeMethod('resumeDone', started);
+    } on MissingPluginException {
+      // Pas de service natif en attente (tests, autre plateforme).
+    }
   }
 }

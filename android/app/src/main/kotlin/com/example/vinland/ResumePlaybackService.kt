@@ -10,37 +10,47 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
-import io.flutter.FlutterInjector
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.dart.DartExecutor
+import com.ryanheise.audioservice.AudioServicePlugin
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 
 private const val CHANNEL_ID = "vinland_bt_resume"
 private const val NOTIFICATION_ID = 4242
-private const val RESUME_CHANNEL = "vinland/bluetooth_resume"
 
 /**
- * Foreground service transitoire : sert uniquement a demarrer un FlutterEngine
- * "headless" (sans UI) qui reprend la derniere lecture, puis a se retirer une
- * fois que le foreground service permanent de audio_service a pris le relai
- * (notification de lecture normale). Necessaire car demarrer un FlutterEngine
- * et charger/jouer un titre reseau prend quelques secondes, pendant lesquelles
- * Android exige deja un foreground service actif (demarre depuis
- * BluetoothConnectReceiver, qui reagit a une broadcast exemptee des
- * restrictions d'execution en arriere-plan).
+ * Foreground service transitoire, demarre par BluetoothConnectReceiver quand
+ * un appareil de confiance se connecte. Android exige un foreground service
+ * actif pendant les quelques secondes ou l'app demarre et charge le titre ;
+ * il se retire des que le service de lecture d'audio_service a pris le
+ * relai (notification de lecture normale).
+ *
+ * Il demarre l'app elle-meme (main(), sans ecran), sur l'engine partage
+ * d'audio_service. Avant (jusqu'a la 2.4.1), il lancait un second engine
+ * a part (bluetoothResumeMain) : audio_service en demarrait alors un
+ * troisieme pour son propre service, la lecture partait sur le mauvais, et
+ * ce service detruisait le sien au bout de 5 s. Resultat : la notification
+ * « Reprise de la lecture » s'affichait puis rien (retour utilisateur,
+ * 2026-12-11).
  */
 class ResumePlaybackService : Service() {
-    private var engine: FlutterEngine? = null
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildNotification())
-        startHeadlessResume()
-        // Filet de securite : si le resume Dart plante ou reste bloque
-        // (reseau/NAS injoignable), ne pas rester en foreground indefiniment.
-        handler.postDelayed({ stopSelfSafely() }, 20_000)
+        BluetoothTrustedDevices.onResumeDone = { ok ->
+            handler.post {
+                handler.removeCallbacksAndMessages(null)
+                // Laisse quelques secondes au service d'audio_service pour
+                // prendre le relai avant de retirer le notre.
+                handler.postDelayed({ stopSelfSafely() }, if (ok) 5_000L else 0L)
+            }
+        }
+        startResume()
+        // Filet de securite : NAS injoignable, app qui plante... ne pas
+        // rester en foreground indefiniment.
+        handler.postDelayed({ stopSelfSafely() }, 30_000)
         return START_NOT_STICKY
     }
 
@@ -60,51 +70,32 @@ class ResumePlaybackService : Service() {
             .build()
     }
 
-    private fun startHeadlessResume() {
-        val loader = FlutterInjector.instance().flutterLoader()
-        if (!loader.initialized()) {
-            loader.startInitialization(applicationContext)
+    private fun startResume() {
+        val alreadyRunning = FlutterEngineCache.getInstance()
+            .get(AudioServicePlugin.getFlutterEngineId()) != null
+        BluetoothTrustedDevices.pendingResume = true
+        // Cree l'engine et lance main() s'il n'existe pas encore (app fermee
+        // ou tuee par Android), sinon renvoie celui qui tourne deja.
+        val engine = AudioServicePlugin.getFlutterEngine(applicationContext)
+        VinlandChannels.registerAll(engine, applicationContext)
+        if (alreadyRunning) {
+            // L'app tourne deja : AppState a deja lu le drapeau au demarrage,
+            // on le previent directement.
+            MethodChannel(engine.dartExecutor.binaryMessenger, "vinland/bluetooth_devices")
+                .invokeMethod("trustedDeviceConnected", null)
         }
-        loader.ensureInitializationComplete(applicationContext, null)
-
-        val flutterEngine = FlutterEngine(applicationContext)
-        engine = flutterEngine
-
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RESUME_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "resumeStarted" -> {
-                        result.success(null)
-                        // Laisse quelques secondes au foreground service de
-                        // audio_service pour prendre le relai avant de couper
-                        // le notre.
-                        handler.postDelayed({ stopSelfSafely() }, 5_000)
-                    }
-                    "resumeFailed" -> {
-                        result.success(null)
-                        stopSelfSafely()
-                    }
-                    else -> result.notImplemented()
-                }
-            }
-
-        val entrypoint = DartExecutor.DartEntrypoint(
-            loader.findAppBundlePath(), "bluetoothResumeMain"
-        )
-        flutterEngine.dartExecutor.executeDartEntrypoint(entrypoint)
     }
 
     private fun stopSelfSafely() {
-        engine?.destroy()
-        engine = null
+        handler.removeCallbacksAndMessages(null)
+        BluetoothTrustedDevices.onResumeDone = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        engine?.destroy()
-        engine = null
+        BluetoothTrustedDevices.onResumeDone = null
         super.onDestroy()
     }
 }

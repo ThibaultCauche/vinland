@@ -260,8 +260,8 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
     }
     await _tracks.recordPlay(track.id);
     // Attend (contrairement aux autres sauvegardes, fire-and-forget) :
-    // c'est la valeur relue par le resume Bluetooth headless
-    // (bluetooth_resume_entrypoint.dart) quand Android a deja tue le
+    // c'est la valeur relue par la reprise Bluetooth (app redemarree
+    // sans ecran, voir ResumePlaybackService.kt) quand Android a deja tue le
     // process principal -- un titre change juste avant que l'app soit
     // reclamee en arriere-plan pouvait laisser cette ecriture jamais flushee
     // sur le disque, et le resume Bluetooth relancait alors le titre
