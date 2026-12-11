@@ -48,7 +48,7 @@ class Device {
 
   // Facade d'AppState (voir playTrack/togglePlayPause/... dans app_state.dart).
   Future<void> play(Track t, {List<Track>? list}) async {
-    if (jam.interceptPlayTrack(t)) return;
+    if (jam.interceptPlayTrack(t, trackList: list)) return;
     await player.playTrack(t, trackList: list);
   }
 
@@ -305,6 +305,8 @@ void main() {
     test('les boutons du telephone pilotent le PC', () async {
       final (pc, phone) = await personalSync();
       expect(pc.jam.connectedParticipantDeviceName, 'Téléphone');
+      pc.engine.emitPlaying(true);
+      await pumpEventQueue();
 
       await phone.play(c);
       await pumpEventQueue();
@@ -314,6 +316,50 @@ void main() {
       phone.seek(const Duration(seconds: 42));
       expect(pc.output.calls, contains('seek:0:00:42.000000'));
       expect(phone.jam.remotePosition, const Duration(seconds: 42));
+    });
+
+    test(
+        'choisir un titre sur le telephone pendant que le PC joue : le PC '
+        'le lance avec toute la suite de l\'album dans sa file', () async {
+      final (pc, phone) = await personalSync();
+      pc.engine.emitPlaying(true);
+      await pumpEventQueue();
+
+      await phone.play(b, list: library);
+      await pumpEventQueue();
+
+      expect(pc.player.currentTrack, b);
+      expect(pc.player.queue.map((t) => t.id), ['c', 'd']);
+      expect(phone.output.loadedTitles, isEmpty);
+    });
+
+    test(
+        'PC ouvert mais en pause : choisir un titre sur le telephone le '
+        'joue sur le telephone, avec sa file', () async {
+      final (pc, phone) = await personalSync();
+      expect(phone.jam.remoteIsPlaying, isFalse);
+
+      await phone.play(b, list: library);
+      await pumpEventQueue();
+
+      expect(phone.output.loadedTitles, ['b']);
+      expect(phone.player.queue.map((t) => t.id), ['c', 'd']);
+      expect(phone.jam.isPersonalSyncHost, isTrue);
+      expect(pc.jam.isPersonalSyncParticipant, isTrue);
+      expect(phone.jamService.sentCommands, isNot(contains('play_track:b')));
+    });
+
+    test('"Reprendre ici" reprend aussi la file d\'attente du PC', () async {
+      final (pc, phone) = await personalSync();
+      expect(pc.player.queue.map((t) => t.id), ['b', 'c', 'd']);
+      pc.jam.broadcastState();
+      await pumpEventQueue();
+
+      await phone.jam.takeOverPersonalSync();
+      await pumpEventQueue();
+
+      expect(phone.player.currentTrack, a);
+      expect(phone.player.queue.map((t) => t.id), ['b', 'c', 'd']);
     });
 
     test(

@@ -19,11 +19,33 @@ private const val PREFS_KEY_TRUSTED = "trusted_macs"
  * d'etre relu sans passer par Dart) pour rester lisible sans FlutterEngine.
  */
 object BluetoothTrustedDevices {
+    /**
+     * Pose par ResumePlaybackService : une reprise de lecture est attendue.
+     * Lu une seule fois par le Dart (AppState.initialize) quand l'app vient
+     * d'etre demarree sans ecran pour l'occasion, avant que son
+     * gestionnaire du canal ne soit en place.
+     */
+    @Volatile
+    var pendingResume = false
+
+    /** Le Dart a lance la lecture (true) ou abandonne (false). */
+    @Volatile
+    var onResumeDone: ((Boolean) -> Unit)? = null
+
     fun registerWith(engine: FlutterEngine, context: Context) {
         MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "getBondedDevices" -> result.success(getBondedDevices(context))
                 "getTrustedDevices" -> result.success(getTrustedMacs(context).toList())
+                "consumePendingResume" -> {
+                    val pending = pendingResume
+                    pendingResume = false
+                    result.success(pending)
+                }
+                "resumeDone" -> {
+                    result.success(null)
+                    onResumeDone?.invoke(call.arguments as? Boolean ?: false)
+                }
                 "setTrustedDevices" -> {
                     @Suppress("UNCHECKED_CAST")
                     val macs = (call.arguments as? List<String>) ?: emptyList()
