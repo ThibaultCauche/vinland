@@ -54,9 +54,9 @@ Exemple :
 
 ```bash
 tailscale serve --bg --set-path=/jam http://127.0.0.1:8765/jam
-tailscale serve --bg --set-path=/avatars-api http://127.0.0.1:8766
-tailscale serve --bg --set-path=/share-inbox http://127.0.0.1:8767
-tailscale serve --bg --set-path=/download-worker http://127.0.0.1:8768
+tailscale serve --bg --set-path=/avatars http://127.0.0.1:8085
+tailscale serve --bg --set-path=/shares http://127.0.0.1:8086
+tailscale serve --bg --set-path=/download-worker http://127.0.0.1:8090
 tailscale funnel --bg 443 on
 tailscale serve status      # verifier le resultat
 ```
@@ -78,10 +78,19 @@ docker compose -f services/docker-compose.yml --env-file services/.env.example c
 La CI (job `services`) lance les memes commandes, plus `pytest` des qu'un
 dossier `tests/` existe dans un service Python.
 
-## Ajouter le code des services
+## Etat du NAS au 11/12/2026
 
-Le code Python de `avatar-server`, `share-inbox` et `download-worker` n'est
-pas encore dans le depot (il n'existait que sur le NAS). En le copiant ici :
-ne jamais inclure de `.env`, de dossier `data/` ni de cle en dur ; les
-`Dockerfile` fournis sont generiques et peuvent etre remplaces par ceux du
-NAS.
+Le code de ce dossier est celui qui tourne sur le NAS. Les conteneurs du
+NAS viennent encore de trois dossiers compose separes (un par service,
+avec leurs propres volumes) ; ce `docker-compose.yml` unique les remplace
+le jour ou tu bascules (voir « Premiere bascule » plus haut). En attendant,
+pour mettre a jour un service, copier ses fichiers `.py` dans son dossier
+compose sur le NAS puis `docker compose up -d --build` dans ce dossier.
+
+## Routes de maintenance du download-worker
+
+`POST /maintenance/run-deletion-check` (suppression des morceaux inactifs)
+et `POST /maintenance/run-tag-scan` (beets sur toute la bibliotheque)
+repondent 403 tant que `DELETION_ENABLED` / `TAG_SCAN_ENABLED` ne valent
+pas `true` dans `.env`. Raison : la cle `X-Api-Key` est lisible dans l'APK
+public, n'importe qui pouvait donc mettre la musique a la corbeille.
