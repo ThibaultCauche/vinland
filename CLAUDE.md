@@ -58,9 +58,11 @@ Android l'exige). Rien d'autre a faire cote distribution.
   l'archive native de `metadata_god`, plus un hard-error MSVC sur le flag
   `/await` deprecated de `permission_handler_windows`. `windows-2022` evite
   les deux.
-- **`lib/config/*.dart`** (credentials.dart, discord_config.dart,
-  avatar_config.dart, download_worker_config.dart, share_inbox_config.dart,
-  lastfm_config.dart)
+- **`lib/config/*.dart`** (credentials.dart, avatar_config.dart,
+  download_worker_config.dart, share_inbox_config.dart, lastfm_config.dart :
+  seulement des URL et la cle Last.fm ; plus aucune cle des services maison
+  ni webhook Discord, l'app s'authentifie aupres d'eux avec le compte
+  Navidrome, voir `lib/services/service_auth.dart`)
   sont gitignores (secrets/
   URLs internes au NAS) et n'existent donc pas dans le checkout CI : le
   workflow les regenere a partir de secrets du repo GitHub avant chaque
@@ -72,9 +74,11 @@ Android l'exige). Rien d'autre a faire cote distribution.
 - **Secrets deja configures** sur le repo GitHub (Settings > Secrets and
   variables > Actions), pas besoin d'y retoucher sauf rotation :
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-  `DISCORD_FEEDBACK_WEBHOOK_URL`, `AVATAR_SERVICE_BASE_URL`,
-  `AVATAR_SERVICE_API_KEY`, `DOWNLOAD_WORKER_BASE_URL`,
-  `DOWNLOAD_WORKER_API_KEY`, `MINISIGN_SECRET_KEY`, `LASTFM_API_KEY`.
+  `AVATAR_SERVICE_BASE_URL`, `DOWNLOAD_WORKER_BASE_URL`,
+  `SHARE_INBOX_BASE_URL`, `MINISIGN_SECRET_KEY`, `LASTFM_API_KEY`.
+  Les anciens `DISCORD_FEEDBACK_WEBHOOK_URL`, `AVATAR_SERVICE_API_KEY`,
+  `DOWNLOAD_WORKER_API_KEY` et `SHARE_INBOX_API_KEY` ne servent plus et
+  peuvent etre supprimes.
 - **Signature des releases (minisign)** : `release.yml` signe `SHA256SUMS`
   avec le secret `MINISIGN_SECRET_KEY` et refuse de publier si la signature
   ne se verifie pas avec `kReleasePublicKey`

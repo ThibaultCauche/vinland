@@ -11,14 +11,21 @@ reste de l'app), en ecriture protegee par une cle partagee.
 Volontairement sans dependance (juste la stdlib) : facile a conteneuriser
 sans rien installer, un seul fichier a copier sur le NAS a cote de Navidrome.
 
+Ecriture authentifiee par le compte Navidrome de chacun (voir
+navidrome_auth.py) : on ne change que SA photo. Avant, une cle partagee
+lisible dans l'APK public permettait de remplacer la photo de n'importe qui.
+L'ancienne cle reste acceptee pendant la transition (ACCEPT_LEGACY_API_KEY).
+
 Routes :
-  GET    /avatars/<username>        -> bytes de l'image, 404 si absente
-  PUT    /avatars/<username>        -> remplace l'avatar (header X-Api-Key requis)
-  DELETE /avatars/<username>        -> supprime l'avatar (header X-Api-Key requis)
+  GET    /avatars/<username>        -> bytes de l'image, 404 si absente (public)
+  PUT    /avatars/<username>        -> remplace l'avatar (le sien seulement)
+  DELETE /avatars/<username>        -> supprime l'avatar (le sien seulement)
   GET    /healthz                   -> 200 OK, pour verifier que le service tourne
 
 Variables d'environnement :
-  AVATAR_API_KEY   cle partagee attendue dans X-Api-Key pour PUT/DELETE (obligatoire)
+  NAVIDROME_URL    URL de Navidrome vue depuis le conteneur
+  AVATAR_API_KEY   ancienne cle partagee, acceptee pendant la transition
+  ACCEPT_LEGACY_API_KEY  "false" pour refuser l'ancienne cle (defaut "true")
   AVATAR_DIR       dossier de stockage (defaut : ./data)
   PORT             port d'ecoute (defaut : 8085)
 """
@@ -29,6 +36,8 @@ import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import navidrome_auth
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 Mo, largement suffisant pour un avatar
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -71,14 +80,15 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return username if USERNAME_RE.match(username) else None
 
-    def _check_api_key(self) -> bool:
-        expected = os.environ.get("AVATAR_API_KEY")
-        if not expected:
-            self.send_error(500, "AVATAR_API_KEY not configured on server")
+    def _check_owner(self, username: str) -> bool:
+        """Vrai si l'appelant peut modifier la photo de [username]. Sinon a
+        deja repondu 401 (pas authentifie) ou 403 (photo de quelqu'un d'autre)."""
+        identity = navidrome_auth.identify(self.headers, "AVATAR_API_KEY")
+        if identity is None:
+            self.send_error(401, "Navidrome authentication required")
             return False
-        provided = self.headers.get("X-Api-Key", "")
-        if provided != expected:
-            self.send_error(401, "Invalid or missing X-Api-Key")
+        if not identity.legacy and not identity.is_user(username):
+            self.send_error(403, "Not your avatar")
             return False
         return True
 
@@ -117,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
         if username is None:
             self.send_error(404)
             return
-        if not self._check_api_key():
+        if not self._check_owner(username):
             return
 
         content_type = self.headers.get("Content-Type", "")
@@ -156,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         if username is None:
             self.send_error(404)
             return
-        if not self._check_api_key():
+        if not self._check_owner(username):
             return
 
         existing = _find_existing(username)
@@ -171,13 +181,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.environ.get("PORT", "8085"))
-    if not os.environ.get("AVATAR_API_KEY"):
+    if not os.environ.get("NAVIDROME_URL"):
         print(
-            "ERREUR: la variable d'environnement AVATAR_API_KEY doit etre definie "
-            "(cle partagee a coller aussi dans lib/config/avatar_config.dart cote app).",
+            "AVERTISSEMENT: NAVIDROME_URL non defini -- seule l'ancienne cle "
+            "X-Api-Key peut etre verifiee, les apps a jour seront refusees.",
             file=sys.stderr,
         )
-        sys.exit(1)
     _avatar_dir()
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"Vinland avatar server listening on :{port}, storing in {_avatar_dir()}")

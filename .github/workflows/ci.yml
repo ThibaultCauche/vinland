@@ -94,6 +94,16 @@ jobs:
       - run: ruff check services
       - run: ruff format --check services
 
+      # navidrome_auth.py (et le faux Navidrome des tests) est copie dans
+      # chaque service pour qu'il reste un dossier autonome : les copies ne
+      # doivent jamais diverger.
+      - name: Same auth module in every service
+        run: |
+          for s in share-inbox avatar-server; do
+            cmp services/download-worker/navidrome_auth.py services/$s/navidrome_auth.py
+            cmp services/download-worker/tests/navidrome_fake.py services/$s/tests/navidrome_fake.py
+          done
+
       # pytest seulement pour les services Python qui ont des tests : un
       # service sans dossier tests/ ne doit pas faire echouer la CI.
       - name: Test Python services

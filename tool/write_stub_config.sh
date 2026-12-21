@@ -27,16 +27,11 @@ ecrire credentials.dart \
   "const String kNavidromeUrl = '';" \
   "const String kNavidromeUser = '';" \
   "const String kNavidromePass = '';"
-ecrire discord_config.dart \
-  "const String kDiscordFeedbackWebhookUrl = '';"
 ecrire avatar_config.dart \
-  "const String kAvatarServiceBaseUrl = '';" \
-  "const String kAvatarServiceApiKey = '';"
+  "const String kAvatarServiceBaseUrl = '';"
 ecrire download_worker_config.dart \
-  "const String kDownloadWorkerServiceBaseUrl = '';" \
-  "const String kDownloadWorkerServiceApiKey = '';"
+  "const String kDownloadWorkerServiceBaseUrl = '';"
 ecrire share_inbox_config.dart \
-  "const String kShareInboxBaseUrl = '';" \
-  "const String kShareInboxApiKey = '';"
+  "const String kShareInboxBaseUrl = '';"
 ecrire lastfm_config.dart \
   "const String kLastfmApiKey = '';"
