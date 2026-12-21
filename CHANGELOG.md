@@ -15,6 +15,38 @@ commit.
 - Ajouter un album entier à une playlist, depuis la page de l'album (le
   bouton « + ») ou son menu « … », avec la possibilité de créer la
   playlist sur place.
+- Page d'un artiste : « Tout télécharger » envoie au NAS tous ses titres
+  qui manquent (albums, EP et singles, sans doublon), un par un, même en
+  quittant la page ; la file reprend au lancement suivant si l'app est
+  fermée en cours de route.
+- S'abonner à un artiste : Vinland vérifie ses sorties au lancement puis
+  toutes les 6 heures et prévient d'une nouveauté. Option par artiste
+  « Télécharger les nouvelles sorties » pour qu'elles arrivent seules sur
+  le NAS. Les abonnements suivent le compte : les mêmes sur le PC,
+  le téléphone et tout nouvel appareil.
+- Podcasts : nouvelle section « Podcasts » dans la bibliothèque
+  (téléphone et PC). Recherche dans l'annuaire des podcasts (« La
+  dernière » de Radio Nova...) ou ajout par l'adresse du flux RSS pour un
+  podcast absent de l'annuaire, abonnement, derniers
+  épisodes, écoute en direct ou téléchargement sur l'appareil pour une
+  écoute sans réseau, reprise là où on s'était arrêté, téléchargement
+  automatique des nouveaux épisodes en option. Abonnements, positions
+  d'écoute et épisodes écoutés suivent le compte, d'un appareil à
+  l'autre. Le mini-lecteur reste visible sur les pages podcasts.
+- Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
+  nouvelles sorties, les artistes suivis et tous les artistes du NAS.
+
+### Modifié
+- « Volume égalisé » est activé par défaut (par titre) : un titre
+  beaucoup plus fort que les autres est baissé au niveau du reste. Il
+  s'appuie sur les tags de volume que le NAS écrit maintenant à chaque
+  téléchargement. « Non » reste disponible dans Paramètres > Lecture.
+- Visuel du lecteur (Android) : les vagues suivent maintenant le tempo du
+  morceau. L'app mesure en continu la pulsation des basses et lance une
+  vague à chaque temps, à intervalles réguliers, au lieu de chercher
+  chaque coup un par un (beaucoup étaient ratés, les vagues tombaient au
+  hasard). Il faut 2 à 3 secondes pour trouver le rythme d'un titre ;
+  sans pulsation nette (piano, voix seule), seul le halo respire.
 
 ### Corrigé
 - Un titre tout juste téléchargé apparaît tout de suite dans son album :

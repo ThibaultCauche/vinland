@@ -10,7 +10,7 @@ import '../domain/replay_gain.dart';
 class PlaybackSettings extends ChangeNotifier {
   PlaybackSettings({
     Duration crossfade = Duration.zero,
-    ReplayGainMode replayGainMode = ReplayGainMode.off,
+    ReplayGainMode replayGainMode = ReplayGainMode.track,
     bool visualizerEnabled = true,
   })  : _crossfade = crossfade,
         _replayGainMode = replayGainMode,
@@ -38,9 +38,12 @@ class PlaybackSettings extends ChangeNotifier {
     final seconds = prefs.getInt(_keyCrossfadeSeconds) ?? 0;
     _crossfade = Duration(seconds: seconds.clamp(0, maxCrossfade.inSeconds));
     final mode = prefs.getString(_keyReplayGainMode);
+    // Pas encore de choix : volume egalise par titre. Un titre telecharge
+    // beaucoup plus fort que les autres genait l'ecoute (retour
+    // utilisateur) ; « Non » reste disponible dans Parametres > Lecture.
     _replayGainMode = ReplayGainMode.values.firstWhere(
       (m) => m.name == mode,
-      orElse: () => ReplayGainMode.off,
+      orElse: () => ReplayGainMode.track,
     );
     _visualizerEnabled = prefs.getBool(_keyVisualizer) ?? true;
     notifyListeners();

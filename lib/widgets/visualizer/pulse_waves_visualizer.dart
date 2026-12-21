@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../domain/beat_pulse.dart';
+import '../../domain/tempo_tracker.dart';
 import '../../services/audio_visualizer.dart';
 
 /// Vagues de lumiere douces qui partent de [origin] au rythme des basses,
@@ -22,10 +23,14 @@ class PulseWavesVisualizer extends StatefulWidget {
     this.origin = Alignment.center,
     this.originKey,
     this.intensity = 1,
+    this.trackId,
   });
 
   final AudioVisualizer visualizer;
   final bool playing;
+
+  /// Titre en cours : le tempo est recherche de zero a chaque titre.
+  final String? trackId;
 
   /// Couleur des vagues ; vert Vinland par defaut.
   final Color? color;
@@ -64,6 +69,8 @@ class _PulseWavesVisualizerState extends State<PulseWavesVisualizer>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
   final BeatPulse _beat = BeatPulse();
+  final TempoTracker _tempo = TempoTracker();
+  AudioLevels? _lastLevels;
   final PulseRings _rings = PulseRings();
   final ValueNotifier<int> _frame = ValueNotifier(0);
   Duration _last = Duration.zero;
@@ -89,6 +96,7 @@ class _PulseWavesVisualizerState extends State<PulseWavesVisualizer>
       old.visualizer.detach();
       widget.visualizer.attach();
     }
+    if (old.trackId != widget.trackId) _tempo.reset();
     _syncTicker();
   }
 
@@ -114,13 +122,27 @@ class _PulseWavesVisualizerState extends State<PulseWavesVisualizer>
     final levels = widget.playing ? widget.visualizer.latest : null;
     if (levels != null) {
       _idleLevel = 0;
-      final beat = _beat.add(
+      // Le halo et le cercle de la voix suivent l'energie du moment...
+      _beat.add(
         bass: levels.bass,
         mid: levels.mid,
         loudness: levels.loudness,
         elapsed: elapsed,
       );
-      if (beat != null) _rings.spawn(0.35 + 0.65 * beat);
+      // ... et les vagues partent sur la pulsation du morceau : chaque
+      // mesure nouvelle nourrit le suivi du tempo, qui dit quand tombe le
+      // temps (voir TempoTracker).
+      final seconds = now.inMicroseconds / Duration.microsecondsPerSecond;
+      if (!identical(levels, _lastLevels)) {
+        _lastLevels = levels;
+        _tempo.addSample(seconds, levels.bass);
+      }
+      // Pas de seuil de niveau ici : a volume tres bas (1/16) le niveau
+      // tombait a 0 et coupait toutes les vagues alors que le tempo etait
+      // bien suivi. Le silence, lui, eteint deja le suivi du tempo.
+      if (_tempo.advance(seconds)) {
+        _rings.spawn(0.45 + 0.55 * _beat.level.clamp(0.0, 1.0));
+      }
     } else {
       // Sans analyse du son : pas de fausses vagues a rythme fixe (elles
       // ne collaient jamais a la musique), juste une lente respiration.
