@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vinland/controllers/podcast_controller.dart';
 import 'package:vinland/domain/podcasts.dart';
 import 'package:vinland/models/track.dart';
+import 'package:vinland/services/profile_mirror.dart';
+
+import '../fakes/fake_artists.dart' show MemoryProfileMirror;
 
 class FakePlayback extends ChangeNotifier implements PodcastPlayback {
   @override
@@ -97,9 +100,14 @@ void main() {
 
   tearDown(() => tmp.delete(recursive: true));
 
-  Future<PodcastController> open() async {
-    final c =
-        PodcastController(playback: playback, source: source, store: store);
+  Future<PodcastController> open(
+      {ProfileMirror? mirror, DateTime Function()? clock}) async {
+    final c = PodcastController(
+        playback: playback,
+        source: source,
+        store: store,
+        mirror: mirror,
+        clock: clock);
     await pumpEventQueue();
     return c;
   }
@@ -201,5 +209,85 @@ void main() {
     expect(await c.download(c.episodesOf('f').first), isFalse);
     expect(notices.single, contains('impossible'));
     c.dispose();
+  });
+
+  group('meme profil sur tous les appareils', () {
+    test('podcasts, position et episodes ecoutes retrouves ailleurs', () async {
+      final mirror = MemoryProfileMirror();
+      final pc = await open(mirror: mirror);
+      await pc.subscribe(show);
+      final e = pc.episodesOf('f').first;
+      await pc.play(e);
+      playback.tick(const Duration(minutes: 20));
+      await pc.markFinished(pc.episodesOf('f').last, true);
+      pc.dispose();
+      await pumpEventQueue();
+
+      // Nouvel appareil : rien en local.
+      store = MemoryStore(tmp);
+      playback = FakePlayback();
+      final phone = await open(mirror: mirror);
+      await pumpEventQueue();
+
+      expect(phone.shows.single.title, 'Le Tunnel');
+      expect(phone.episodesOf('f'), hasLength(2));
+      expect(phone.savedPosition(e), const Duration(minutes: 20));
+      expect(phone.isFinished(phone.episodesOf('f').last), isTrue);
+      phone.dispose();
+    });
+
+    test('la position la plus recente gagne', () async {
+      final now = DateTime(2026, 12, 21, 12);
+      final mirror = MemoryProfileMirror();
+      final c = await open(mirror: mirror, clock: () => now);
+      await c.subscribe(show);
+      final e = c.episodesOf('f').first;
+      await c.play(e);
+      playback.tick(const Duration(minutes: 5));
+
+      // Un autre appareil a ecoute plus loin, plus tard.
+      final later = now.add(const Duration(hours: 1)).millisecondsSinceEpoch;
+      mirror.data[PodcastController.profileKey] = {
+        'shows': [show.toJson()],
+        'positions': {
+          e.key: [1800, later]
+        },
+        'finished': [],
+      };
+      await c.pullProfile();
+      expect(c.savedPosition(e), const Duration(minutes: 30));
+
+      // Une position plus ancienne ne l'ecrase pas.
+      mirror.data[PodcastController.profileKey]!['positions'] = {
+        e.key: [
+          60,
+          now.subtract(const Duration(days: 1)).millisecondsSinceEpoch
+        ]
+      };
+      await c.pullProfile();
+      expect(c.savedPosition(e), const Duration(minutes: 30));
+      c.dispose();
+    });
+
+    test('desabonne sur un autre appareil : fichiers supprimes ici aussi',
+        () async {
+      final mirror = MemoryProfileMirror();
+      final c = await open(mirror: mirror);
+      await c.subscribe(show);
+      final e = c.episodesOf('f').first;
+      await c.download(e);
+      final path = c.trackFor(e).filePath!;
+
+      mirror.data[PodcastController.profileKey] = {
+        'shows': [],
+        'positions': {},
+        'finished': []
+      };
+      await c.pullProfile();
+
+      expect(c.shows, isEmpty);
+      expect(File(path).existsSync(), isFalse);
+      c.dispose();
+    });
   });
 }

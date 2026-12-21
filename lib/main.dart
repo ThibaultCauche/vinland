@@ -272,7 +272,7 @@ Future<void> main() async {
     // tous les appareils).
     final profileMirror = NavidromeProfileMirror(navidrome, labels: const {
       ArtistController.profileKey: 'Vinland: artistes suivis',
-      'podcasts': 'Vinland: podcasts',
+      PodcastController.profileKey: 'Vinland: podcasts',
     });
     // Artistes : abonnements, nouvelles sorties, discographie entiere.
     final artists = ArtistController(
@@ -287,6 +287,7 @@ Future<void> main() async {
     )..onNotice = showAppMessage;
     // Podcasts : flux RSS lus et telecharges sur l'appareil.
     final podcasts = PodcastController(
+      mirror: profileMirror,
       playback: AppStatePodcastPlayback(appState),
       source: PodcastService(),
       store: FilePodcastStore(
@@ -309,11 +310,14 @@ Future<void> main() async {
 
     sharedInbox.onPendingChanged = () => unawaited(drainSharedInbox());
     unawaited(drainSharedInbox());
-    AppLifecycleListener(onResume: () {
-      unawaited(drainSharedInbox());
-      // Abonnements changes sur un autre appareil entre-temps.
-      unawaited(artists.pullProfile());
-    });
+    AppLifecycleListener(
+        onResume: () {
+          unawaited(drainSharedInbox());
+          // Abonnements changes sur un autre appareil entre-temps.
+          unawaited(artists.pullProfile());
+          unawaited(podcasts.pullProfile());
+        },
+        onPause: () => unawaited(podcasts.flushProfile()));
 
     runApp(VinlandApp(
       audioHandler: audioHandler,

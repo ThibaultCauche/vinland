@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/podcasts.dart';
 import '../models/track.dart';
+import '../services/profile_mirror.dart';
 
 /// Ce dont les podcasts ont besoin du lecteur et du compte (AppState en
 /// vrai, un faux dans les tests).
@@ -36,12 +37,17 @@ class PodcastData {
   final List<PodcastShow> shows;
   final Map<String, List<PodcastEpisode>> episodes;
   final Map<String, int> positions;
+
+  /// Quand chaque position a ete notee (ms depuis 1970) : entre deux
+  /// appareils, la plus recente gagne.
+  final Map<String, int> positionTimes;
   final Set<String> finished;
   final Map<String, String> downloads;
   const PodcastData({
     this.shows = const [],
     this.episodes = const {},
     this.positions = const {},
+    this.positionTimes = const {},
     this.finished = const {},
     this.downloads = const {},
   });
@@ -102,6 +108,11 @@ class FilePodcastStore implements PodcastStore {
             if (e.key is String && e.value is int)
               e.key as String: e.value as int,
         },
+        positionTimes: {
+          for (final e in ((json['positionTimes'] as Map?) ?? const {}).entries)
+            if (e.key is String && e.value is int)
+              e.key as String: e.value as int,
+        },
         finished: {
           for (final f in (json['finished'] as List? ?? const []))
             if (f is String) f,
@@ -131,6 +142,7 @@ class FilePodcastStore implements PodcastStore {
               e.key: e.value.map((ep) => ep.toJson()).toList(),
           },
           'positions': data.positions,
+          'positionTimes': data.positionTimes,
           'finished': data.finished.toList(),
           'downloads': data.downloads,
         }),
@@ -151,7 +163,15 @@ class PodcastController extends ChangeNotifier {
     required PodcastSource source,
     required PodcastStore store,
     this.keepEpisodes = 100,
+    ProfileMirror? mirror,
+    DateTime Function()? clock,
   })  : _playback = playback,
+        _mirror = mirror,
+        _clock = clock ?? DateTime.now,
+        _writer = mirror == null
+            ? null
+            : DebouncedProfileWriter(mirror, profileKey,
+                delay: const Duration(seconds: 30)),
         _source = source,
         _store = store {
     _playback.addListener(_onPlaybackChanged);
@@ -172,6 +192,14 @@ class PodcastController extends ChangeNotifier {
   /// Épisodes gardés en mémoire par podcast (les plus récents).
   final int keepEpisodes;
 
+  /// Abonnements, positions d'écoute et épisodes écoutés gardés aussi sur
+  /// le compte Navidrome : le même profil sur tous les appareils. Les
+  /// fichiers téléchargés, eux, restent propres à chaque appareil.
+  final ProfileMirror? _mirror;
+  final DebouncedProfileWriter? _writer;
+  final DateTime Function() _clock;
+  static const profileKey = 'podcasts';
+
   /// Court message à afficher.
   void Function(String message)? onNotice;
 
@@ -181,6 +209,7 @@ class PodcastController extends ChangeNotifier {
   List<PodcastShow> _shows = [];
   Map<String, List<PodcastEpisode>> _episodes = {};
   Map<String, int> _positions = {};
+  Map<String, int> _positionTimes = {};
   Set<String> _finished = {};
   Map<String, String> _downloads = {};
   final Map<String, double?> _downloading = {};
@@ -251,7 +280,9 @@ class PodcastController extends ChangeNotifier {
       _shows = [];
       _episodes = {};
       _positions = {};
+      _positionTimes = {};
       _finished = {};
+      _writer?.cancel();
       _downloads = {};
       if (account != null) unawaited(_load(account));
       _changed();
@@ -271,6 +302,7 @@ class PodcastController extends ChangeNotifier {
       final pos = _playback.position;
       if (pos > Duration.zero) {
         _positions[episode.key] = pos.inSeconds;
+        _positionTimes[episode.key] = _clock().millisecondsSinceEpoch;
         if (isEpisodeFinished(pos, episode.duration ?? track!.duration)) {
           _finished.add(episode.key);
           _positions.remove(episode.key);
@@ -304,6 +336,7 @@ class PodcastController extends ChangeNotifier {
       for (final e in data.episodes.entries) e.key: [...e.value]
     };
     _positions = {...data.positions};
+    _positionTimes = {...data.positionTimes};
     _finished = {...data.finished};
     _downloads = {...data.downloads};
     // Un fichier supprimé à la main n'est plus « téléchargé ».
@@ -312,12 +345,105 @@ class PodcastController extends ChangeNotifier {
     }
     _loaded = true;
     _changed();
+    // Le compte fait foi : un podcast suivi sur un autre appareil est
+    // retrouvé tout de suite. Rien sur le serveur : on y publie ce qu'on a.
+    if (!await pullProfile() && _shows.isNotEmpty) _publish();
+    if (_account != account || _disposed) return;
     unawaited(refreshAll());
   }
 
-  Future<void> _save() async {
+  /// Ce qui suit le compte. Les positions les plus anciennes sont
+  /// laissées de côté au-delà de 300 épisodes.
+  Map<String, dynamic> _profileJson() {
+    final recent = _positionTimes.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final keep = recent.take(300).map((e) => e.key).toSet();
+    return {
+      'shows': _shows.map((s) => s.toJson()).toList(),
+      'positions': {
+        for (final k in keep)
+          if (_positions[k] != null) k: [_positions[k], _positionTimes[k]],
+      },
+      'finished': _finished.toList().reversed.take(1000).toList(),
+    };
+  }
+
+  void _publish() => _writer?.schedule(_profileJson);
+
+  /// Envoie tout de suite ce qui attendait (l'app passe en arrière-plan :
+  /// l'autre appareil doit retrouver la bonne position d'écoute).
+  Future<void> flushProfile() async {
+    if (_playback.isPlaying) _trackPosition();
+    await _writer?.flush();
+  }
+
+  /// Relit le profil podcasts du compte (au lancement et au retour dans
+  /// l'app). Les abonnements et les épisodes écoutés du serveur font foi ;
+  /// pour chaque position d'écoute, la plus récente des deux gagne.
+  /// Retourne false si le serveur n'a encore rien.
+  Future<bool> pullProfile() async {
+    final mirror = _mirror;
+    final account = _account;
+    if (mirror == null || account == null || !_loaded) return false;
+    final Map<String, dynamic>? data;
+    try {
+      data = await mirror.read(profileKey);
+    } catch (e) {
+      debugPrint('[Podcasts] profil illisible: $e');
+      return false;
+    }
+    if (data == null || _account != account || _disposed) return false;
+
+    final shows = [
+      for (final s in (data['shows'] as List? ?? const []))
+        if (PodcastShow.fromJson(s) case final show?) show,
+    ];
+    final removed = _shows
+        .where((s) => !shows.any((x) => x.feedUrl == s.feedUrl))
+        .map((s) => s.feedUrl)
+        .toList();
+    final added = shows
+        .where((s) => !_shows.any((x) => x.feedUrl == s.feedUrl))
+        .map((s) => s.feedUrl)
+        .toList();
+    _shows = shows;
+    // Désabonné ailleurs : ses fichiers quittent aussi cet appareil.
+    for (final feed in removed) {
+      for (final e in _episodes.remove(feed) ?? const <PodcastEpisode>[]) {
+        await _deleteFile(e);
+      }
+    }
+    _finished = {
+      for (final f in (data['finished'] as List? ?? const []))
+        if (f is String) f,
+    };
+    final positions = data['positions'];
+    if (positions is Map) {
+      positions.forEach((k, v) {
+        if (k is! String || v is! List || v.length != 2) return;
+        final (sec, at) = (v[0], v[1]);
+        if (sec is! int || at is! int) return;
+        if ((_positionTimes[k] ?? 0) < at) {
+          _positions[k] = sec;
+          _positionTimes[k] = at;
+        }
+      });
+    }
+    for (final k in _finished) {
+      _positions.remove(k);
+    }
+    _changed();
+    await _save(publish: false);
+    for (final feed in added) {
+      unawaited(refresh(feed));
+    }
+    return true;
+  }
+
+  Future<void> _save({bool publish = true}) async {
     final account = _account;
     if (account == null || !_loaded) return;
+    if (publish) _publish();
     try {
       await _store.save(
         account,
@@ -325,6 +451,7 @@ class PodcastController extends ChangeNotifier {
           shows: _shows,
           episodes: _episodes,
           positions: _positions,
+          positionTimes: _positionTimes,
           finished: _finished,
           downloads: _downloads,
         ),
@@ -412,7 +539,7 @@ class PodcastController extends ChangeNotifier {
           unawaited(download(e));
         }
       }
-      await _save();
+      await _save(publish: false);
     } catch (e) {
       debugPrint('[Podcasts] flux $feedUrl: $e');
     } finally {
@@ -446,7 +573,7 @@ class PodcastController extends ChangeNotifier {
             }
           });
       _downloads[e.key] = target.path;
-      await _save();
+      await _save(publish: false);
       return true;
     } catch (err) {
       if (!_cancelled.contains(e.key)) {
@@ -471,7 +598,7 @@ class PodcastController extends ChangeNotifier {
   Future<void> deleteDownload(PodcastEpisode e) async {
     await _deleteFile(e);
     _changed();
-    await _save();
+    await _save(publish: false);
   }
 
   Future<void> _deleteFile(PodcastEpisode e) async {
@@ -541,6 +668,7 @@ class PodcastController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker?.cancel();
+    unawaited(_writer?.flush());
     _playback.removeListener(_onPlaybackChanged);
     unawaited(_save());
     super.dispose();
