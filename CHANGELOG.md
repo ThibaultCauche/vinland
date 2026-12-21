@@ -9,6 +9,13 @@ commit.
 
 ## [Non publié]
 
+## [2.5.0] - 2026-12-21
+
+Albums complets, artistes suivis, podcasts, volume égalisé, vagues au
+rythme, likes fiables entre appareils. Comprend aussi les corrections
+prévues pour 2.4.1 (jamais publiée). Notes pour les amis :
+[docs/release-notes/v2.5.0.md](docs/release-notes/v2.5.0.md).
+
 ### Ajouté
 - Album déjà en partie sur le NAS : un bouton « Télécharger N titres
   manquants » récupère d'un coup tout ce qui manque (téléphone et PC).
@@ -73,20 +80,6 @@ commit.
 - Une courte coupure réseau pendant un téléchargement ne l'affiche plus
   en échec alors que le NAS le termine.
 
-### Sécurité
-- Services du NAS : la suppression automatique des morceaux et le scan
-  des tags de toute la bibliothèque ne peuvent plus être lancés à
-  distance tant qu'ils ne sont pas activés sur le NAS. La clé de l'app
-  étant lisible dans l'APK public, n'importe qui pouvait les déclencher.
-- Plus aucune clé des services du NAS ni webhook Discord dans l'app :
-  les photos de profil, les partages entre amis, les téléchargements et
-  les retours sont authentifiés avec ton compte Navidrome. Chacun ne lit
-  que ses propres partages et ne change que sa propre photo ; la
-  maintenance de la bibliothèque est réservée aux admins.
-
-## [2.4.1] - 2026-12-10
-
-### Corrigé
 - « Titres likés » : un titre liké sur un autre appareil (ou tout juste
   téléchargé) n'est plus rangé tout en bas de la liste. Il apparaît en
   haut, à la date de son like ; les titres déjà mal rangés se remettent
@@ -99,6 +92,17 @@ commit.
 - Plusieurs appareils : « Reprendre ici » garde toute la file d'attente,
   et un titre choisi à distance garde la suite de son album ou de sa
   playlist (avant, il ne restait qu'une musique dans la file).
+
+### Sécurité
+- Services du NAS : la suppression automatique des morceaux et le scan
+  des tags de toute la bibliothèque ne peuvent plus être lancés à
+  distance tant qu'ils ne sont pas activés sur le NAS. La clé de l'app
+  étant lisible dans l'APK public, n'importe qui pouvait les déclencher.
+- Plus aucune clé des services du NAS ni webhook Discord dans l'app :
+  les photos de profil, les partages entre amis, les téléchargements et
+  les retours sont authentifiés avec ton compte Navidrome. Chacun ne lit
+  que ses propres partages et ne change que sa propre photo ; la
+  maintenance de la bibliothèque est réservée aux admins.
 
 ## [2.4.0] - 2026-12-09
 
@@ -610,8 +614,8 @@ Première version publiée par le workflow de release GitHub Actions.
 - Première version : lecture depuis Navidrome, bibliothèque, page Amis,
   reprise auto Bluetooth, retours via Discord, auto-update Windows.
 
-[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.4.1...HEAD
-[2.4.1]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...v2.4.1
+[Non publié]: https://github.com/ThibaultCauche/vinland/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/ThibaultCauche/vinland/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/ThibaultCauche/vinland/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/ThibaultCauche/vinland/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ThibaultCauche/vinland/compare/v2.1.1...v2.2.0
