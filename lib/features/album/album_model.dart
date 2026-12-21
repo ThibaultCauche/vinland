@@ -6,6 +6,7 @@ import '../../models/discovered_track.dart';
 import '../../models/recent_play.dart';
 import '../../models/track.dart';
 import '../../services/discovery_service.dart';
+import '../../services/local_track_matcher.dart';
 import '../../services/matching_service.dart';
 import '../shared/screen_model.dart';
 
@@ -92,11 +93,59 @@ class AlbumModel extends ScreenModel {
   /// TOUS ses titres, meme ceux ou l'artiste par lequel on est arrive
   /// n'apparait qu'en featuring.
   List<Track> get localTracks {
-    final ids = album.trackIds.toSet();
-    final tracks = library.allTracks.where((t) => ids.contains(t.id)).toList()
+    // L'album tel qu'il est MAINTENANT dans la bibliotheque, pas celui recu
+    // a l'ouverture de la page : sa liste de titres est figee, donc un titre
+    // tout juste telecharge restait "manquant" (bouton telecharger qui
+    // reapparait) jusqu'a fermer puis rouvrir l'album (retour utilisateur).
+    final current =
+        library.albums.firstWhere((a) => a.id == album.id, orElse: () => album);
+    final ids = {...album.trackIds, ...current.trackIds};
+    final navidromeId = album.id.startsWith('navidrome_')
+        ? album.id.substring('navidrome_'.length)
+        : null;
+    final tracks = library.allTracks
+        .where((t) =>
+            ids.contains(t.id) ||
+            (navidromeId != null && t.albumId == navidromeId) ||
+            _sameAlbumElsewhere(t) ||
+            _singleOfThisAlbum(t))
+        .toList()
       ..sort((a, b) => a.title.compareTo(b.title));
     return dedupByTitle(tracks);
   }
+
+  /// Un titre telecharge peut etre range par Navidrome dans un autre album
+  /// portant exactement le meme nom (artiste d'album ecrit un peu
+  /// differemment par YouTube/Spotify) : on le rattache quand meme a la
+  /// page, sinon il resterait affiche comme manquant. Nom d'album identique
+  /// apres normalisation (pas une simple ressemblance, cf. le cas "99"
+  /// ci-dessus) ET meme artiste.
+  bool _sameAlbumElsewhere(Track t) =>
+      MatchingService.normalize(t.album) ==
+          MatchingService.normalize(album.title) &&
+      (MatchingService.artistsMatch(t.albumArtist ?? t.artist, album.artist) ||
+          MatchingService.artistsMatch(t.artist, album.artist));
+
+  /// Un titre de l'album peut avoir ete telecharge sous l'etiquette de son
+  /// single (« RHYNO (from GTAVI: The Album) » rangé dans l'album
+  /// « RHYNO (from GTAVI: The Album) ») : Navidrome le range alors dans
+  /// un album a part, et la page de l'album complet le montrait comme
+  /// manquant et ne le lisait pas (retour utilisateur). On le rattache
+  /// quand son album porte le nom du titre lui-meme (c'est bien un single)
+  /// et que la tracklist Deezer de cet album contient ce titre, du meme
+  /// artiste.
+  bool _singleOfThisAlbum(Track t) =>
+      _deezerTracks.isNotEmpty &&
+      isSingleRelease(t) &&
+      _deezerTracks.any((dt) =>
+          MatchingService.titlesMatch(t.title, dt.title) &&
+          anyArtistMatches(t.artist, dt.artistName));
+
+  /// Titres de l'album absents du NAS (d'apres la tracklist Deezer).
+  List<DiscoveredTrack> missingTracks(List<Track> localTracks) => [
+        for (final item in items(localTracks))
+          if (item.discovered != null) item.discovered!,
+      ];
 
   /// Tracklist affichee : voir buildAlbumTrackItems.
   List<AlbumTrackItem> items(List<Track> localTracks) =>
