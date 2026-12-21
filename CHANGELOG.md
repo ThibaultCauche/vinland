@@ -36,6 +36,12 @@ commit.
 - Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
   nouvelles sorties, les artistes suivis et tous les artistes du NAS.
 
+### Modifié
+- « Volume égalisé » est activé par défaut (par titre) : un titre
+  beaucoup plus fort que les autres est baissé au niveau du reste. Il
+  s'appuie sur les tags de volume que le NAS écrit maintenant à chaque
+  téléchargement. « Non » reste disponible dans Paramètres > Lecture.
+
 ### Corrigé
 - Un titre tout juste téléchargé apparaît tout de suite dans son album :
   le bouton « télécharger » ne revient plus à la fin, il ne faut plus
