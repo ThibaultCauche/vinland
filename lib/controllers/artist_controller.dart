@@ -11,6 +11,7 @@ import '../models/discovered_track.dart';
 import '../models/track.dart';
 import '../services/download_worker_service.dart';
 import '../services/matching_service.dart';
+import '../services/profile_mirror.dart';
 
 /// Ce dont les artistes suivis ont besoin de la bibliothèque (AppState en
 /// vrai, un faux dans les tests).
@@ -160,7 +161,11 @@ class ArtistController extends ChangeNotifier {
     ArtistDownloadWait? wait,
     DateTime Function()? clock,
     this.checkInterval = const Duration(hours: 6),
+    ProfileMirror? mirror,
   })  : _library = library,
+        _mirror = mirror,
+        _writer =
+            mirror == null ? null : DebouncedProfileWriter(mirror, profileKey),
         _catalog = catalog,
         _worker = worker,
         _store = store,
@@ -177,6 +182,13 @@ class ArtistController extends ChangeNotifier {
   final ArtistDownloadWait _wait;
   final DateTime Function() _clock;
   final Duration checkInterval;
+
+  /// Abonnements et nouveautes gardes aussi sur le compte Navidrome : le
+  /// meme profil sur le PC, le telephone et tout nouvel appareil. La file
+  /// de telechargement, elle, reste propre a l'appareil qui l'a lancee.
+  final ProfileMirror? _mirror;
+  final DebouncedProfileWriter? _writer;
+  static const profileKey = 'artists';
 
   /// Court message à afficher (nouvelle sortie, téléchargement fini).
   void Function(String message)? onNotice;
@@ -240,6 +252,7 @@ class ArtistController extends ChangeNotifier {
     _queue.clear();
     _progress.clear();
     _timer?.cancel();
+    _writer?.cancel();
     if (account != null) unawaited(_load(account));
     _changed();
   }
@@ -255,15 +268,60 @@ class ArtistController extends ChangeNotifier {
     }
     _loaded = true;
     _changed();
+    // Le serveur fait foi : un abonnement pris sur un autre appareil (ou
+    // avant d'installer celui-ci) est retrouve tout de suite. Rien encore
+    // sur le serveur : on y publie ce qu'on a ici.
+    if (!await pullProfile() && _follows.isNotEmpty) _publish();
+    if (_account != account || _disposed) return;
     unawaited(_runQueue());
     unawaited(checkNewReleases());
     _timer =
         Timer.periodic(checkInterval, (_) => unawaited(checkNewReleases()));
   }
 
-  Future<void> _save() async {
+  Map<String, dynamic> _profileJson() => {
+        'follows': _follows.map((f) => f.toJson()).toList(),
+        'releases': _releases.map((r) => r.toJson()).toList(),
+        'lastCheck': _lastCheck?.toIso8601String(),
+      };
+
+  void _publish() => _writer?.schedule(_profileJson);
+
+  /// Relit les abonnements enregistres sur le compte (au lancement et au
+  /// retour dans l'app). Retourne false si le serveur n'en a pas encore.
+  Future<bool> pullProfile() async {
+    final mirror = _mirror;
+    final account = _account;
+    if (mirror == null || account == null || !_loaded) return false;
+    final Map<String, dynamic>? data;
+    try {
+      data = await mirror.read(profileKey);
+    } catch (e) {
+      debugPrint('[Artistes] profil illisible: $e');
+      return false;
+    }
+    if (data == null || _account != account || _disposed) return false;
+    _follows = [
+      for (final f in (data['follows'] as List? ?? const []))
+        if (FollowedArtist.fromJson(f) case final v?) v,
+    ];
+    _releases = [
+      for (final r in (data['releases'] as List? ?? const []))
+        if (NewRelease.fromJson(r) case final v?) v,
+    ];
+    final last = DateTime.tryParse('${data['lastCheck']}');
+    if (last != null && (_lastCheck == null || last.isAfter(_lastCheck!))) {
+      _lastCheck = last;
+    }
+    _changed();
+    await _save(publish: false);
+    return true;
+  }
+
+  Future<void> _save({bool publish = true}) async {
     final account = _account;
     if (account == null || !_loaded) return;
+    if (publish) _publish();
     try {
       await _store.save(
         account,
@@ -447,7 +505,7 @@ class ArtistController extends ChangeNotifier {
       _enqueue(group, item);
     }
     _changed();
-    unawaited(_save());
+    unawaited(_save(publish: false));
     unawaited(_runQueue());
   }
 
@@ -463,7 +521,7 @@ class ArtistController extends ChangeNotifier {
       _enqueue(group, item);
     }
     _changed();
-    unawaited(_save());
+    unawaited(_save(publish: false));
     unawaited(_runQueue());
     return planned.length;
   }
@@ -494,7 +552,7 @@ class ArtistController extends ChangeNotifier {
         _progress[group] = next;
         if (next.isFinished) _announceFinished(group, next);
         _changed();
-        await _save();
+        await _save(publish: false);
       }
     } finally {
       _running = false;
@@ -534,6 +592,7 @@ class ArtistController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    unawaited(_writer?.flush());
     _library.removeListener(_onLibraryChanged);
     super.dispose();
   }

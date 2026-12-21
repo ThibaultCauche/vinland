@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:vinland/controllers/artist_controller.dart';
 import 'package:vinland/models/discovered_album.dart';
 import 'package:vinland/models/discovered_artist.dart';
 import 'package:vinland/models/discovered_track.dart';
 import 'package:vinland/models/track.dart';
+import 'package:vinland/services/profile_mirror.dart';
 
 /// Bibliotheque en memoire pour les artistes suivis.
 class FakeArtistLibrary extends ChangeNotifier implements ArtistFollowLibrary {
@@ -64,4 +67,21 @@ class MemoryArtistFollowStore implements ArtistFollowStore {
   @override
   Future<void> save(String account, ArtistFollowData value) async =>
       data[account] = value;
+}
+
+/// Profil du compte en memoire (le vrai est sur Navidrome).
+class MemoryProfileMirror implements ProfileMirror {
+  final data = <String, Map<String, dynamic>>{};
+  int writes = 0;
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async =>
+      data[key] == null ? null : jsonDecode(jsonEncode(data[key]));
+
+  @override
+  Future<bool> write(String key, Map<String, dynamic> value) async {
+    writes++;
+    data[key] = jsonDecode(jsonEncode(value));
+    return true;
+  }
 }
