@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../models/playlist.dart';
+import '../widgets/add_to_playlist_dialog.dart';
 import '../models/track.dart';
 import '../providers/app_state.dart';
 import '../services/deep_link_service.dart';
@@ -43,56 +43,12 @@ List<DesktopHeroMenuAction> trackMoreMenuActions(
   ];
 }
 
-/// Ouvre un choix de playlist et y ajoute tous les [tracks] -- partage par
-/// DesktopAlbumView et DesktopDiscoveredAlbumView pour leur action "Ajouter
-/// a une playlist" du menu "...".
+/// Ouvre un choix de playlist (ou en cree une) et y ajoute tous les
+/// [tracks] -- partage par DesktopAlbumView et DesktopDiscoveredAlbumView
+/// pour leur action "Ajouter a une playlist" du menu "...".
 Future<void> pickPlaylistAndAddTracks(
-    BuildContext context, AppState state, List<Track> tracks) async {
-  final playlists = state.playlists;
-  final playlist = await showDialog<Playlist>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xFF1E1E1E),
-      title: const Text('Ajouter à une playlist',
-          style: TextStyle(color: Colors.white)),
-      content: SizedBox(
-        width: 320,
-        child: playlists.isEmpty
-            ? const Text('Aucune playlist pour le moment.',
-                style: TextStyle(color: Colors.white70))
-            : ListView.builder(
-                shrinkWrap: true,
-                itemCount: playlists.length,
-                itemBuilder: (context, i) {
-                  final pl = playlists[i];
-                  return ListTile(
-                    title: Text(pl.name,
-                        style: const TextStyle(color: Colors.white)),
-                    subtitle: Text('${pl.trackIds.length} titre(s)',
-                        style: const TextStyle(color: Colors.white54)),
-                    onTap: () => Navigator.pop(ctx, pl),
-                  );
-                },
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Annuler'),
-        ),
-      ],
-    ),
-  );
-  if (playlist == null || !context.mounted) return;
-  for (final t in tracks) {
-    await state.addToPlaylist(playlist.id, t.id);
-  }
-  if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Ajouté à "${playlist.name}"')),
-    );
-  }
-}
+        BuildContext context, AppState state, List<Track> tracks) =>
+    addTracksToPlaylistFlow(context, tracks);
 
 /// Grande carte d'en-tete d'une playlist/album/artiste : cover en fond a
 /// droite, degrade sombre a gauche pour la lisibilite du texte, titre,

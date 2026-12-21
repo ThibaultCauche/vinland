@@ -65,6 +65,13 @@ enum ReplayGainMode {
   album,
 }
 
+/// Les tags visent -18 LUFS (ReplayGain 2.0), bien plus bas que la musique
+/// d'aujourd'hui (-8 a -12 LUFS). Comme on ne peut que baisser, viser -18
+/// rendait tout tres faible et laissait les titres calmes nettement en
+/// dessous des autres. On vise -13 LUFS : seuls les titres vraiment trop
+/// forts sont baisses, et l'ecart avec un titre calme reste faible.
+const double kReplayGainPreampDb = 5;
+
 /// Volume (0..1) a appliquer au moteur pour un titre.
 ///
 /// Les moteurs ne savent pas amplifier au-dela de 1 sans saturer (just_audio
