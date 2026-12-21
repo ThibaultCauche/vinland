@@ -9,6 +9,18 @@ commit.
 
 ## [Non publié]
 
+### Ajouté
+- Page d'un artiste : « Tout télécharger » envoie au NAS tous ses titres
+  qui manquent (albums, EP et singles, sans doublon), un par un, même en
+  quittant la page ; la file reprend au lancement suivant si l'app est
+  fermée en cours de route.
+- S'abonner à un artiste : Vinland vérifie ses sorties au lancement puis
+  toutes les 6 heures et prévient d'une nouveauté. Option par artiste
+  « Télécharger les nouvelles sorties » pour qu'elles arrivent seules sur
+  le NAS.
+- Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
+  nouvelles sorties, les artistes suivis et tous les artistes du NAS.
+
 ## [2.4.1] - 2026-12-10
 
 ### Corrigé

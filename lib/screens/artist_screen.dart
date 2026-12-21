@@ -1,3 +1,4 @@
+import '../widgets/artist_follow_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../navigation/overlay_navigator.dart';
@@ -176,6 +177,15 @@ class _ArtistScreenState extends State<ArtistScreen> {
                         onPressed: () => model.playAll(shuffle: true),
                       ),
                     ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: ArtistFollowBar(
+                    artistName: widget.artistName,
+                    artist: model.discoveredArtist,
                   ),
                 ),
               ),
