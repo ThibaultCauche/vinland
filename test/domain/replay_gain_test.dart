@@ -74,4 +74,20 @@ void main() {
       expect(cached.toJson().containsKey('replayGain'), isFalse);
     });
   });
+
+  test('avec la marge par defaut, seul un titre trop fort est baisse', () {
+    // Master recent tres fort (-7 LUFS) : -11 dB de gain ReplayGain.
+    const loud = ReplayGain(trackGain: -11, trackPeak: 1.0);
+    // Titre deja raisonnable (-13 LUFS) : -5 dB.
+    const normal = ReplayGain(trackGain: -5, trackPeak: 0.9);
+
+    expect(
+        replayGainVolume(loud, ReplayGainMode.track,
+            preampDb: kReplayGainPreampDb),
+        closeTo(0.501, 0.001));
+    expect(
+        replayGainVolume(normal, ReplayGainMode.track,
+            preampDb: kReplayGainPreampDb),
+        1.0);
+  });
 }

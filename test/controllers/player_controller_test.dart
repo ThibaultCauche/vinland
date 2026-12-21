@@ -596,12 +596,13 @@ void main() {
       );
       final settings = PlaybackSettings();
       withSettings(settings);
+      // Active par defaut, avec la marge de 5 dB : -8 + 5 = -3 dB.
       await player.playTrack(loud);
-      expect(output.gains.last, 1.0, reason: 'desactive par defaut');
-      await settings.setReplayGainMode(ReplayGainMode.track);
-      expect(output.trackGainChanges.single, closeTo(0.398, 0.001));
+      expect(output.gains.last, closeTo(0.708, 0.001));
+      await settings.setReplayGainMode(ReplayGainMode.off);
+      expect(output.trackGainChanges.single, 1.0);
       await player.playTrack(loud);
-      expect(output.gains.last, closeTo(0.398, 0.001));
+      expect(output.gains.last, 1.0);
     });
 
     test('reglages relus et bornes (0 a 12 s)', () async {

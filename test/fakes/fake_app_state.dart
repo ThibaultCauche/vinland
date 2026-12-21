@@ -8,6 +8,9 @@ import 'package:vinland/models/track.dart';
 import 'package:vinland/providers/app_state.dart';
 import 'package:vinland/services/discovery_service.dart';
 
+import 'package:vinland/controllers/artist_controller.dart';
+
+import 'fake_artists.dart';
 import 'fake_screen_deps.dart';
 
 /// AppState minimal pour les tests de rendu des ecrans : la bibliotheque
@@ -76,6 +79,14 @@ Widget hostScreen(Widget screen,
     providers: [
       ChangeNotifierProvider<AppState>.value(value: state),
       Provider<DiscoveryService>.value(value: discovery),
+      ChangeNotifierProvider<ArtistController>(
+        create: (_) => ArtistController(
+          library: FakeArtistLibrary(isReady: false),
+          catalog: FakeArtistCatalog(),
+          worker: FakeDownloadWorker(),
+          store: MemoryArtistFollowStore(),
+        ),
+      ),
     ],
     child: MaterialApp(
       theme: ThemeData.dark(),

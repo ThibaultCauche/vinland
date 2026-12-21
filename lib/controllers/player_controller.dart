@@ -307,7 +307,8 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
   }
 
   double _gainFor(Track track) =>
-      replayGainVolume(track.replayGain, settings.replayGainMode);
+      replayGainVolume(track.replayGain, settings.replayGainMode,
+          preampDb: kReplayGainPreampDb);
 
   void _onSettingsChanged() {
     final track = currentTrack;
