@@ -3,6 +3,7 @@ import 'artist_screen.dart';
 import 'discovered_album_screen.dart';
 import '../controllers/artist_controller.dart';
 import '../widgets/library_artists_view.dart';
+import '../widgets/podcasts/podcast_views.dart';
 import 'tiktok_shares_screen.dart';
 import '../controllers/tiktok_share_controller.dart';
 import '../domain/offline_playback.dart';
@@ -45,15 +46,15 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final _searchControllers = List.generate(4, (_) => TextEditingController());
-  final _searchQueries = ['', '', '', ''];
-  final _scrollControllers = List.generate(4, (_) => ScrollController());
-  final _showSearchBars = [true, true, true, true];
+  final _searchControllers = List.generate(5, (_) => TextEditingController());
+  final _searchQueries = ['', '', '', '', ''];
+  final _scrollControllers = List.generate(5, (_) => ScrollController());
+  final _showSearchBars = [true, true, true, true, false];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _tabController.addListener(() => setState(() {}));
   }
 
@@ -137,6 +138,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   Tab(text: 'Albums'),
                   Tab(text: 'Playlists'),
                   Tab(child: _ArtistsTabLabel()),
+                  Tab(text: 'Podcasts'),
                 ],
               ),
               // AnimatedSize (pas AnimatedContainer avec height: null/0) :
@@ -150,7 +152,10 @@ class _LibraryScreenState extends State<LibraryScreen>
               // par defaut deja Clip.hardEdge).
               AnimatedSize(
                 duration: const Duration(milliseconds: 200),
-                child: _showSearchBars[_tabController.index]
+                // Pas de barre de recherche sur l'onglet Podcasts : il a sa
+                // propre recherche (annuaire des podcasts).
+                child: _tabController.index < 4 &&
+                        _showSearchBars[_tabController.index]
                     ? _buildSearchBar(_tabController.index)
                     : const SizedBox(width: double.infinity),
               ),
@@ -177,6 +182,11 @@ class _LibraryScreenState extends State<LibraryScreen>
                             DiscoveredAlbumScreen(
                                 album: r.toDiscoveredAlbum())),
                       ),
+                    ),
+                    PodcastsHomeView(
+                      nav: PodcastNav.mobile(context),
+                      padding: EdgeInsets.fromLTRB(
+                          12, 0, 12, bottomBarReserve(context)),
                     ),
                   ],
                 ),

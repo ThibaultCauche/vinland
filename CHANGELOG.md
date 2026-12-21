@@ -18,6 +18,12 @@ commit.
   toutes les 6 heures et prévient d'une nouveauté. Option par artiste
   « Télécharger les nouvelles sorties » pour qu'elles arrivent seules sur
   le NAS.
+- Podcasts : nouvelle section « Podcasts » dans la bibliothèque
+  (téléphone et PC). Recherche dans l'annuaire des podcasts (« Le
+  Tunnel », « La dernière » de Radio Nova...), abonnement, derniers
+  épisodes, écoute en direct ou téléchargement sur l'appareil pour une
+  écoute sans réseau, reprise là où on s'était arrêté, téléchargement
+  automatique des nouveaux épisodes en option.
 - Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
   nouvelles sorties, les artistes suivis et tous les artistes du NAS.
 
