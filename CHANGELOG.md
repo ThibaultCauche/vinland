@@ -66,6 +66,12 @@ commit.
   couvrait la voix. Après une annonce, le volume égalisé du titre est
   bien gardé (il était remis à fond). Pendant un appel, la musique se met
   en pause et reprend ensuite, comme avant.
+- Likes entre appareils : un titre retiré des likes sur le PC est aussi
+  retiré sur le téléphone (et inversement) à la synchro suivante.
+- Un like ou un retrait fait sans réseau n'est plus perdu : il est
+  renvoyé au NAS dès que le réseau revient, même après un redémarrage.
+- Une courte coupure réseau pendant un téléchargement ne l'affiche plus
+  en échec alors que le NAS le termine.
 
 ### Sécurité
 - Services du NAS : la suppression automatique des morceaux et le scan
