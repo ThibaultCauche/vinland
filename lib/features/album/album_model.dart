@@ -6,6 +6,7 @@ import '../../models/discovered_track.dart';
 import '../../models/recent_play.dart';
 import '../../models/track.dart';
 import '../../services/discovery_service.dart';
+import '../../services/local_track_matcher.dart';
 import '../../services/matching_service.dart';
 import '../shared/screen_model.dart';
 
@@ -106,7 +107,8 @@ class AlbumModel extends ScreenModel {
         .where((t) =>
             ids.contains(t.id) ||
             (navidromeId != null && t.albumId == navidromeId) ||
-            _sameAlbumElsewhere(t))
+            _sameAlbumElsewhere(t) ||
+            _singleOfThisAlbum(t))
         .toList()
       ..sort((a, b) => a.title.compareTo(b.title));
     return dedupByTitle(tracks);
@@ -123,6 +125,21 @@ class AlbumModel extends ScreenModel {
           MatchingService.normalize(album.title) &&
       (MatchingService.artistsMatch(t.albumArtist ?? t.artist, album.artist) ||
           MatchingService.artistsMatch(t.artist, album.artist));
+
+  /// Un titre de l'album peut avoir ete telecharge sous l'etiquette de son
+  /// single (« RHYNO (from GTAVI: The Album) » rangé dans l'album
+  /// « RHYNO (from GTAVI: The Album) ») : Navidrome le range alors dans
+  /// un album a part, et la page de l'album complet le montrait comme
+  /// manquant et ne le lisait pas (retour utilisateur). On le rattache
+  /// quand son album porte le nom du titre lui-meme (c'est bien un single)
+  /// et que la tracklist Deezer de cet album contient ce titre, du meme
+  /// artiste.
+  bool _singleOfThisAlbum(Track t) =>
+      _deezerTracks.isNotEmpty &&
+      isSingleRelease(t) &&
+      _deezerTracks.any((dt) =>
+          MatchingService.titlesMatch(t.title, dt.title) &&
+          MatchingService.artistsMatch(t.artist, dt.artistName));
 
   /// Titres de l'album absents du NAS (d'apres la tracklist Deezer).
   List<DiscoveredTrack> missingTracks(List<Track> localTracks) => [

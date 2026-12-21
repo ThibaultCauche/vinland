@@ -1,5 +1,6 @@
 import '../models/discovered_track.dart';
 import '../models/track.dart';
+import 'matching_service.dart';
 
 /// Cherche le titre local (NAS) correspondant a un titre decouvert (Deezer),
 /// par artiste+titre+album approximatifs. Partagee entre desktop
@@ -47,5 +48,29 @@ Track? findLocalTrackMatch(DiscoveredTrack dt, List<Track> localTracks) {
 
     if (artistMatch && titleMatch && albumMatch) return lt;
   }
+
+  // Titre telecharge sous l'etiquette de son single : album « RHYNO (from
+  // GTAVI: The Album) » au lieu de l'album complet. Il restait affiche
+  // « a telecharger » sur la page de l'album alors qu'il etait sur le NAS
+  // (retour utilisateur). On l'accepte si son album n'est que le single de
+  // ce titre, et que titre et artiste correspondent.
+  if (dtAlbum != null) {
+    for (final lt in localTracks) {
+      final artistMatch =
+          dtArtistUnknown || looseMatch(norm(lt.artist), dtArtist);
+      if (artistMatch &&
+          MatchingService.titlesMatch(lt.title, dt.title) &&
+          isSingleRelease(lt)) {
+        return lt;
+      }
+    }
+  }
   return null;
+}
+
+/// Vrai si l'album de [t] est le single de ce titre (meme nom une fois
+/// retires les « (from …) », « [feat. …] » et autres mentions).
+bool isSingleRelease(Track t) {
+  final album = MatchingService.coreTitle(t.album);
+  return album.isNotEmpty && album == MatchingService.coreTitle(t.title);
 }

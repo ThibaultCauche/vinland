@@ -79,5 +79,37 @@ void main() {
 
       expect(findLocalTrackMatch(discovered, local), isNull);
     });
+
+    test(
+        'un titre telecharge sous l etiquette de son single est reconnu sur '
+        'la page de l album complet (GTA VI : RHYNO restait a telecharger)',
+        () {
+      final local = [
+        _localTrack(
+            title: 'RHYNO (from GTAVI: The Album)',
+            artist: 'Travis Scott',
+            album: 'RHYNO (from GTAVI: The Album)'),
+      ];
+      final dt = _discoveredTrack(
+          title: 'RHYNO',
+          artistName: 'Travis Scott',
+          albumName: 'Grand Theft Auto VI: The Album (Deluxe Edition)');
+
+      expect(findLocalTrackMatch(dt, local)?.id,
+          'local-RHYNO (from GTAVI: The Album)');
+    });
+
+    test('un meme titre sur un autre vrai album n est pas rattache', () {
+      final local = [
+        _localTrack(
+            title: 'Intro', artist: 'Travis Scott', album: 'Astroworld'),
+      ];
+      final dt = _discoveredTrack(
+          title: 'Intro',
+          artistName: 'Travis Scott',
+          albumName: 'Grand Theft Auto VI: The Album (Deluxe Edition)');
+
+      expect(findLocalTrackMatch(dt, local), isNull);
+    });
   });
 }
