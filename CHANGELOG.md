@@ -47,6 +47,8 @@ commit.
   chaque coup un par un (beaucoup étaient ratés, les vagues tombaient au
   hasard). Il faut 2 à 3 secondes pour trouver le rythme d'un titre ;
   sans pulsation nette (piano, voix seule), seul le halo respire.
+- Le code des services du NAS (téléchargements, partages, avatars) est
+  maintenant dans le dépôt, sous `services/`, avec ses tests en CI.
 
 ### Corrigé
 - Un titre tout juste téléchargé apparaît tout de suite dans son album :
@@ -64,6 +66,12 @@ commit.
   couvrait la voix. Après une annonce, le volume égalisé du titre est
   bien gardé (il était remis à fond). Pendant un appel, la musique se met
   en pause et reprend ensuite, comme avant.
+
+### Sécurité
+- Services du NAS : la suppression automatique des morceaux et le scan
+  des tags de toute la bibliothèque ne peuvent plus être lancés à
+  distance tant qu'ils ne sont pas activés sur le NAS. La clé de l'app
+  étant lisible dans l'APK public, n'importe qui pouvait les déclencher.
 
 ## [2.4.1] - 2026-12-10
 
