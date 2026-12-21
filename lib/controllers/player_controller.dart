@@ -338,14 +338,8 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
     return true;
   }
 
-  /// Nombre de sauts dans le titre depuis le lancement : le visuel s'en
-  /// sert pour recaler sa pulsation (voir TempoTracker.resync).
-  int get seekCount => _seekCount;
-  int _seekCount = 0;
-
   @override
   void seek(Duration pos) {
-    _seekCount++;
     // Pendant un chargement (ou avant le tout premier, apres un redemarrage
     // de l'app), le moteur n'a pas encore la source du titre : le seek
     // serait perdu et le titre repartirait de 0 une fois charge. On le garde

@@ -156,32 +156,7 @@ class TempoTracker {
     return (math.sqrt(re * re + im * im) / total, math.atan2(im, re));
   }
 
-  /// Saut dans le titre : le tempo reste le meme, mais les mesures d'avant
-  /// le saut ne tombent plus en rythme avec la suite. On les oublie et on
-  /// recale la pulsation des qu'une seconde de musique confirme le tempo
-  /// deja connu (la premiere vague arrivait 5 a 8 s apres un saut).
-  void resync() {
-    _onsets.clear();
-    _lastLin = -1;
-    _locked = false;
-    _nextBeat = double.infinity;
-    _resyncing = _period != null;
-  }
-
-  bool _resyncing = false;
-
   void _recompute(double now) {
-    final span = _onsets.isEmpty ? 0.0 : now - _onsets.first.$1;
-    if (_resyncing) {
-      // Apres un saut, on ne cherche pas un nouveau tempo sur une ou deux
-      // secondes de musique : trop peu pour departager le vrai tempo et
-      // un faux (sur le telephone, 190 BPM au lieu de 126, soit 3/2, avec
-      // des trous de 7 a 11 s). On recale le tempo connu, et on ne
-      // reprend la recherche normale qu'avec assez d'historique.
-      if (_onsets.length >= 16 && _resync(now)) return;
-      if (span < 4) return;
-      _resyncing = false;
-    }
     // Signal trop faible (silence, souffle) : pas de pulsation.
     final energy = _onsets.fold<double>(0, (s, e) => s + e.$2);
     if (_onsets.length < 20 || energy < _onsetPeak * 0.5) {
@@ -218,29 +193,15 @@ class TempoTracker {
 
     final current = _period;
     final bool snap;
-    // Un tempo dans un rapport simple avec l'actuel (double, moitie, 3/2,
-    // 2/3...) n'est qu'une autre facon de compter la meme musique : sur le
-    // telephone, Flower In A Hurricane (126 BPM) passait sans cesse a 190
-    // BPM (3/2), et chaque passage eteignait les vagues 5 a 11 s. Dans un
-    // meme titre on garde le tempo trouve, sans le remettre en cause.
-    final alias = current != null && _isAlias(best, current);
     if (current != null && (best - current).abs() / current < 0.04) {
       _stable = math.min(_stable + 1, 8);
-    } else if (!alias) {
+    } else {
       _stable = math.max(_stable - 2, 0);
     }
     if (current == null || (best - current).abs() / current < 0.04) {
       // Meme tempo (ou premier) : on lisse.
       _period = current == null ? best : current * 0.8 + best * 0.2;
       snap = current == null;
-      _challenger = null;
-      _challengerVotes = 0;
-    } else if (alias ||
-        span < 4 ||
-        _comb(best, now).$1 < 1.2 * _comb(current, now).$1) {
-      // Autre tempo, mais pas nettement plus regulier que l'actuel, ou
-      // trop peu d'historique pour en etre sur : on garde l'actuel.
-      snap = false;
       _challenger = null;
       _challengerVotes = 0;
     } else {
@@ -268,21 +229,6 @@ class TempoTracker {
     _setPhase(_period!, phase, now, snap: snap);
   }
 
-  /// Recale la pulsation sur le tempo deja connu, si les mesures depuis le
-  /// saut le confirment.
-  bool _resync(double now) {
-    final period = _period!;
-    // Le tempo du titre n'a pas change : il suffit que les mesures depuis
-    // le saut tombent assez regulierement sur sa grille.
-    final (regularity, phase) = _comb(period, now);
-    if (regularity < keepConfidence) return false;
-    _resyncing = false;
-    _confidence = regularity;
-    _stable = 5;
-    _setPhase(period, phase, now, snap: true);
-    return true;
-  }
-
   double _refine(double period, double now) {
     var best = period;
     var bestRegularity = -1.0;
@@ -295,12 +241,6 @@ class TempoTracker {
       }
     }
     return best;
-  }
-
-  static bool _isAlias(double a, double b) {
-    final ratio = a / b;
-    return const [0.5, 2 / 3, 1.5, 2.0, 1 / 3, 3.0, 0.75, 4 / 3]
-        .any((r) => (ratio - r).abs() / r < 0.04);
   }
 
   static bool _preferred(double period) => period >= 0.43 && period <= 0.86;
@@ -346,7 +286,6 @@ class TempoTracker {
     _confidence = 0;
     _locked = false;
     _stable = 0;
-    _resyncing = false;
     _challenger = null;
     _challengerVotes = 0;
     _lastBeat = -double.infinity;
