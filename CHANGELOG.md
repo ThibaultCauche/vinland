@@ -15,6 +15,17 @@ commit.
 - Ajouter un album entier à une playlist, depuis la page de l'album (le
   bouton « + ») ou son menu « … », avec la possibilité de créer la
   playlist sur place.
+- Page d'un artiste : « Tout télécharger » envoie au NAS tous ses titres
+  qui manquent (albums, EP et singles, sans doublon), un par un, même en
+  quittant la page ; la file reprend au lancement suivant si l'app est
+  fermée en cours de route.
+- S'abonner à un artiste : Vinland vérifie ses sorties au lancement puis
+  toutes les 6 heures et prévient d'une nouveauté. Option par artiste
+  « Télécharger les nouvelles sorties » pour qu'elles arrivent seules sur
+  le NAS. Les abonnements suivent le compte : les mêmes sur le PC,
+  le téléphone et tout nouvel appareil.
+- Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
+  nouvelles sorties, les artistes suivis et tous les artistes du NAS.
 
 ### Corrigé
 - Un titre tout juste téléchargé apparaît tout de suite dans son album :

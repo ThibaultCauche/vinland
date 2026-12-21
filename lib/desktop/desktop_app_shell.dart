@@ -389,6 +389,9 @@ class _DesktopAppShellState extends State<DesktopAppShell> {
         return DesktopLibraryView(
           onOpenPlaylist: _openPlaylist,
           onOpenAlbum: _openAlbum,
+          onOpenArtist: _openArtist,
+          onOpenRelease: (r) =>
+              _openDiscoveredAlbum(album: r.toDiscoveredAlbum()),
         );
       case DesktopNavTab.friends:
         return DesktopFriendsView(onOpenFriend: _openFriendProfile);

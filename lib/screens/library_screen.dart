@@ -1,4 +1,8 @@
 import 'downloads_screen.dart';
+import 'artist_screen.dart';
+import 'discovered_album_screen.dart';
+import '../controllers/artist_controller.dart';
+import '../widgets/library_artists_view.dart';
 import 'tiktok_shares_screen.dart';
 import '../controllers/tiktok_share_controller.dart';
 import '../domain/offline_playback.dart';
@@ -41,15 +45,15 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final _searchControllers = List.generate(3, (_) => TextEditingController());
-  final _searchQueries = ['', '', ''];
-  final _scrollControllers = List.generate(3, (_) => ScrollController());
-  final _showSearchBars = [true, true, true];
+  final _searchControllers = List.generate(4, (_) => TextEditingController());
+  final _searchQueries = ['', '', '', ''];
+  final _scrollControllers = List.generate(4, (_) => ScrollController());
+  final _showSearchBars = [true, true, true, true];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(() => setState(() {}));
   }
 
@@ -126,10 +130,13 @@ class _LibraryScreenState extends State<LibraryScreen>
                 unselectedLabelColor: Colors.white38,
                 indicatorColor: Colors.white,
                 indicatorWeight: 2,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
                 tabs: const [
                   Tab(text: 'Titres likes'),
                   Tab(text: 'Albums'),
                   Tab(text: 'Playlists'),
+                  Tab(child: _ArtistsTabLabel()),
                 ],
               ),
               // AnimatedSize (pas AnimatedContainer avec height: null/0) :
@@ -154,6 +161,23 @@ class _LibraryScreenState extends State<LibraryScreen>
                     _buildLikedTracks(state, likedTracks),
                     _buildAlbums(state, likedAlbums),
                     _buildPlaylists(state, playlists),
+                    NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        _onScroll(3, n);
+                        return false;
+                      },
+                      child: LibraryArtistsView(
+                        query: _searchQueries[3],
+                        controller: _scrollControllers[3],
+                        padding: EdgeInsets.fromLTRB(
+                            12, 0, 12, bottomBarReserve(context)),
+                        onOpenArtist: (name) =>
+                            state.pushOverlay(ArtistScreen(artistName: name)),
+                        onOpenRelease: (r) => state.pushOverlay(
+                            DiscoveredAlbumScreen(
+                                album: r.toDiscoveredAlbum())),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1088,6 +1112,33 @@ class _TikTokSharesButton extends StatelessWidget {
         child: const Icon(Icons.music_video, color: Colors.white),
       ),
       onPressed: () => Navigator.of(context).push(TikTokSharesScreen.route()),
+    );
+  }
+}
+
+/// Onglet « Artistes », avec une pastille quand un artiste suivi a sorti
+/// quelque chose de nouveau.
+class _ArtistsTabLabel extends StatelessWidget {
+  const _ArtistsTabLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final unseen =
+        context.select<ArtistController, int>((a) => a.unseenReleaseCount);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('Artistes'),
+        if (unseen > 0) ...[
+          const SizedBox(width: 6),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: const BoxDecoration(
+                color: Color(0xFF1DB954), shape: BoxShape.circle),
+          ),
+        ],
+      ],
     );
   }
 }
