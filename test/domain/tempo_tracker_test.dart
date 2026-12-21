@@ -183,4 +183,39 @@ void main() {
     expect(meanError(afterSeek.where((t) => t > 23).toList(), after),
         lessThan(0.03));
   });
+
+  test(
+      'apres un saut, un faux tempo a 3/2 (190 au lieu de 126 BPM) ne '
+      'remplace pas le vrai', () {
+    // Grosse caisse a 126 BPM et, plus faible, un motif qui revient tous
+    // les 2/3 de temps (190 BPM) : ce qui faisait sauter le tempo sur le
+    // telephone, avec des trous de 7 a 11 s.
+    final kicks = drums(grid(126, 0, 60));
+    final ghosts = drums(grid(189, 0, 60, 0.3));
+    double bass(double t) => math.max(kicks(t), 0.6 + (ghosts(t) - 0.6) * 0.7);
+    final tracker = TempoTracker();
+    final random = math.Random(4);
+    final fired = <double>[];
+    var nextSample = 0.0;
+    for (var t = 0.0; t < 60; t += 1 / 60) {
+      if ((t - 20).abs() < 1 / 120 || (t - 40).abs() < 1 / 120) {
+        tracker.resync();
+      }
+      while (nextSample <= t) {
+        tracker.addSample(nextSample, bass(nextSample));
+        nextSample += 0.045 + random.nextDouble() * 0.012;
+      }
+      if (tracker.advance(t)) fired.add(t);
+      if (t > 8 && tracker.bpm != null) {
+        expect(tracker.bpm, closeTo(126, 4),
+            reason: 'a ${t.toStringAsFixed(1)} s');
+      }
+    }
+    final settled = fired.where((t) => t > 8).toList();
+    var longestGap = 0.0;
+    for (var i = 1; i < settled.length; i++) {
+      longestGap = math.max(longestGap, settled[i] - settled[i - 1]);
+    }
+    expect(longestGap, lessThan(2.5));
+  });
 }

@@ -171,14 +171,23 @@ class TempoTracker {
   bool _resyncing = false;
 
   void _recompute(double now) {
-    if (_resyncing && _onsets.length >= 16 && _resync(now)) return;
+    final span = _onsets.isEmpty ? 0.0 : now - _onsets.first.$1;
+    if (_resyncing) {
+      // Apres un saut, on ne cherche pas un nouveau tempo sur une ou deux
+      // secondes de musique : trop peu pour departager le vrai tempo et
+      // un faux (sur le telephone, 190 BPM au lieu de 126, soit 3/2, avec
+      // des trous de 7 a 11 s). On recale le tempo connu, et on ne
+      // reprend la recherche normale qu'avec assez d'historique.
+      if (_onsets.length >= 16 && _resync(now)) return;
+      if (span < 4) return;
+      _resyncing = false;
+    }
     // Signal trop faible (silence, souffle) : pas de pulsation.
     final energy = _onsets.fold<double>(0, (s, e) => s + e.$2);
     if (_onsets.length < 20 || energy < _onsetPeak * 0.5) {
-      if (!_resyncing) _confidence *= 0.5;
+      _confidence *= 0.5;
       return;
     }
-    _resyncing = false;
     final regularities = [for (final p in _candidates) _comb(p, now).$1];
     var bestIndex = 0;
     for (var c = 1; c < _candidates.length; c++) {
@@ -220,6 +229,12 @@ class TempoTracker {
       snap = current == null;
       _challenger = null;
       _challengerVotes = 0;
+    } else if (span < 4 || _comb(best, now).$1 < 1.2 * _comb(current, now).$1) {
+      // Autre tempo, mais pas nettement plus regulier que l'actuel, ou
+      // trop peu d'historique pour en etre sur : on garde l'actuel.
+      snap = false;
+      _challenger = null;
+      _challengerVotes = 0;
     } else {
       // Autre tempo : il doit gagner plusieurs calculs de suite (~0,75 s)
       // avant de remplacer l'actuel, pour ne pas sauter au moindre break.
@@ -249,19 +264,10 @@ class TempoTracker {
   /// saut le confirment.
   bool _resync(double now) {
     final period = _period!;
-    final candidates = [for (final p in _candidates) _comb(p, now).$1];
-    var bestIndex = 0;
-    for (var c = 1; c < _candidates.length; c++) {
-      if (candidates[c] * _prior[c] >
-          candidates[bestIndex] * _prior[bestIndex]) {
-        bestIndex = c;
-      }
-    }
-    final best = _candidates[bestIndex];
-    final sameTempo =
-        [1.0, 2.0, 0.5].any((f) => (best * f - period).abs() / period < 0.04);
+    // Le tempo du titre n'a pas change : il suffit que les mesures depuis
+    // le saut tombent assez regulierement sur sa grille.
     final (regularity, phase) = _comb(period, now);
-    if (!sameTempo || regularity < minConfidence) return false;
+    if (regularity < minConfidence) return false;
     _resyncing = false;
     _confidence = regularity;
     _stable = 5;
