@@ -9,6 +9,12 @@ commit.
 
 ## [Non publié]
 
+### Modifié
+- « Volume égalisé » est activé par défaut (par titre) : un titre
+  beaucoup plus fort que les autres est baissé au niveau du reste. Il
+  s'appuie sur les tags de volume que le NAS écrit maintenant à chaque
+  téléchargement. « Non » reste disponible dans Paramètres > Lecture.
+
 ## [2.4.1] - 2026-12-10
 
 ### Corrigé
