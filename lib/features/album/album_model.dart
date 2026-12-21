@@ -139,7 +139,7 @@ class AlbumModel extends ScreenModel {
       isSingleRelease(t) &&
       _deezerTracks.any((dt) =>
           MatchingService.titlesMatch(t.title, dt.title) &&
-          MatchingService.artistsMatch(t.artist, dt.artistName));
+          anyArtistMatches(t.artist, dt.artistName));
 
   /// Titres de l'album absents du NAS (d'apres la tracklist Deezer).
   List<DiscoveredTrack> missingTracks(List<Track> localTracks) => [

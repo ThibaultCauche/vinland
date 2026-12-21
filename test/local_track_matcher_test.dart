@@ -111,5 +111,73 @@ void main() {
 
       expect(findLocalTrackMatch(dt, local), isNull);
     });
+
+    group('etiquettes reelles du NAS pour l album GTA VI', () {
+      final local = [
+        _localTrack(
+            title: 'RHYNO (from GTAVI: The Album)',
+            artist: 'Travis Scott/Grand Theft Auto VI',
+            album: 'RHYNO (from GTAVI: The Album)'),
+        _localTrack(
+            title: 'Macacoa 2000 (from GTAVI: The Album)',
+            artist: 'Rauw Alejandro/Grand Theft Auto VI',
+            album: 'Macacoa 2000 (from GTAVI: The Album)'),
+        _localTrack(
+            title: 'Flower In A Hurricane (feat. Tame Impala, SZA, King '
+                'Gizzard & the Lizard Wizard) [From GTAVI: Original Score]',
+            artist: 'Justice/Tame Impala/SZA/Grand Theft Auto VI/King '
+                'Gizzard & The Lizard Wizard',
+            album: 'Flower In A Hurricane (feat. Tame Impala, SZA, King '
+                'Gizzard & the Lizard Wizard) [From GTAVI: Original Score]'),
+      ];
+
+      // Tracklist d'un album Deezer : l'album de chaque titre n'y est pas
+      // toujours renseigne ('Inconnu'), et l'artiste peut etre le premier
+      // ou un autre des artistes.
+      for (final albumName in [
+        'Inconnu',
+        'Grand Theft Auto VI: The Album (Deluxe Edition)',
+      ]) {
+        test('album Deezer « $albumName »', () {
+          expect(
+              findLocalTrackMatch(
+                      _discoveredTrack(
+                          title: 'RHYNO',
+                          artistName: 'Travis Scott',
+                          albumName: albumName),
+                      local)
+                  ?.title,
+              startsWith('RHYNO'));
+          expect(
+              findLocalTrackMatch(
+                      _discoveredTrack(
+                          title: 'Macacoa 2000',
+                          artistName: 'Rauw Alejandro',
+                          albumName: albumName),
+                      local)
+                  ?.title,
+              startsWith('Macacoa'));
+          expect(
+              findLocalTrackMatch(
+                      _discoveredTrack(
+                          title: 'Flower In A Hurricane (feat. Tame Impala, '
+                              'SZA, King Gizzard & the Lizard Wizard)',
+                          artistName: 'Justice',
+                          albumName: albumName),
+                      local)
+                  ?.title,
+              startsWith('Flower'));
+          expect(
+              findLocalTrackMatch(
+                      _discoveredTrack(
+                          title: 'Flower In A Hurricane',
+                          artistName: 'SZA',
+                          albumName: albumName),
+                      local)
+                  ?.title,
+              startsWith('Flower'));
+        });
+      }
+    });
   });
 }

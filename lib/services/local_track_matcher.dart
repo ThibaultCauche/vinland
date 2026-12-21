@@ -53,16 +53,15 @@ Track? findLocalTrackMatch(DiscoveredTrack dt, List<Track> localTracks) {
   // GTAVI: The Album) » au lieu de l'album complet. Il restait affiche
   // « a telecharger » sur la page de l'album alors qu'il etait sur le NAS
   // (retour utilisateur). On l'accepte si son album n'est que le single de
-  // ce titre, et que titre et artiste correspondent.
-  if (dtAlbum != null) {
-    for (final lt in localTracks) {
-      final artistMatch =
-          dtArtistUnknown || looseMatch(norm(lt.artist), dtArtist);
-      if (artistMatch &&
-          MatchingService.titlesMatch(lt.title, dt.title) &&
-          isSingleRelease(lt)) {
-        return lt;
-      }
+  // ce titre, et que titre et artiste correspondent. Valable aussi quand
+  // Deezer ne donne pas l'album de chaque titre (tracklist d'un album) et
+  // quand le NAS liste plusieurs artistes (« Travis Scott/Grand Theft Auto
+  // VI »).
+  for (final lt in localTracks) {
+    if (isSingleRelease(lt) &&
+        MatchingService.titlesMatch(lt.title, dt.title) &&
+        (dtArtistUnknown || anyArtistMatches(lt.artist, dt.artistName))) {
+      return lt;
     }
   }
   return null;
@@ -73,4 +72,18 @@ Track? findLocalTrackMatch(DiscoveredTrack dt, List<Track> localTracks) {
 bool isSingleRelease(Track t) {
   final album = MatchingService.coreTitle(t.album);
   return album.isNotEmpty && album == MatchingService.coreTitle(t.title);
+}
+
+/// Vrai si un des artistes de [a] est un des artistes de [b] (champs
+/// multi-artistes « Justice/Tame Impala/SZA », « A, B & C », « A feat. B »).
+bool anyArtistMatches(String a, String b) {
+  List<String> parts(String s) => s
+      .split(RegExp(r'\s*(?:/|;|,|&|•|\bfeat\.?|\bft\.?)\s*',
+          caseSensitive: false))
+      .map(MatchingService.normalize)
+      .where((p) => p.isNotEmpty)
+      .toList();
+  final left = parts(a);
+  final right = parts(b).toSet();
+  return left.any(right.contains) || MatchingService.artistsMatch(a, b);
 }
