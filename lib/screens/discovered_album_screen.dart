@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../widgets/download_button.dart';
+import '../widgets/missing_tracks_button.dart';
 import '../features/discovered_album/discovered_album_model.dart';
 import '../features/shared/download_waiters.dart';
 import '../services/download_worker_service.dart' show DownloadUiState;
@@ -178,16 +179,11 @@ class _DiscoveredAlbumScreenState extends State<DiscoveredAlbumScreen> {
                   ),
                   if (missingTracks.isNotEmpty && _model.canDownload) ...[
                     const SizedBox(height: 16),
-                    OutlinedButton.icon(
+                    MissingTracksButton(
+                      missingCount: missingTracks.length,
+                      downloadingCount: _model.downloadingCount(missingTracks),
                       onPressed: () => _model.downloadMissing(missingTracks,
                           wait: waitSilently),
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: Text(
-                          'Télécharger (${missingTracks.length} titre${missingTracks.length > 1 ? 's' : ''})'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white38),
-                      ),
                     ),
                   ],
                 ],

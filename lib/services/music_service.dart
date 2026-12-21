@@ -985,6 +985,25 @@ class MusicService {
     }
   }
 
+  /// Ajoute plusieurs titres d'un coup (album entier...) : une seule
+  /// sauvegarde et une seule synchro serveur, dans l'ordre donne, sans
+  /// doublon. Retourne le nombre de titres reellement ajoutes.
+  Future<int> addTracksToPlaylist(
+      String playlistId, Iterable<String> trackIds) async {
+    final playlist = _playlists.firstWhere((p) => p.id == playlistId);
+    var added = 0;
+    for (final id in trackIds) {
+      if (playlist.trackIds.contains(id)) continue;
+      playlist.trackIds.add(id);
+      added++;
+    }
+    if (added > 0) {
+      _debouncedSave();
+      _syncPlaylistToServer(playlist);
+    }
+    return added;
+  }
+
   Future<void> removeFromPlaylist(String playlistId, String trackId) async {
     final playlist = _playlists.firstWhere((p) => p.id == playlistId);
     playlist.trackIds.remove(trackId);
