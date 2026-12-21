@@ -77,15 +77,6 @@ class DiscoveredAlbumModel extends ScreenModel {
     return {for (final dt in _tracks) dt.id: findLocalTrackMatch(dt, all)};
   }
 
-  /// Lance le telechargement de tous les titres absents du NAS, sans popup
-  /// par titre (ils s'empileraient) : l'icone de chaque ligne suit l'etat.
-  void downloadMissing(Iterable<DiscoveredTrack> missing,
-      {required DownloadWaiter wait}) {
-    for (final dt in missing) {
-      downloadTrack(dt, wait: wait);
-    }
-  }
-
   /// Lit un titre deja sur le NAS.
   void play(Track local) => library.playTrack(local);
 }

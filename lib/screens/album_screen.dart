@@ -11,6 +11,8 @@ import '../services/discovery_service.dart';
 import '../services/download_worker_service.dart';
 import '../services/deep_link_service.dart';
 import '../features/album/album_model.dart';
+import '../widgets/add_to_playlist_dialog.dart';
+import '../widgets/missing_tracks_button.dart';
 import '../features/shared/download_waiters.dart';
 import '../widgets/download_button.dart';
 import '../widgets/cover_image.dart';
@@ -202,6 +204,27 @@ class _AlbumScreenState extends State<AlbumScreen> {
             SliverToBoxAdapter(
               child: _buildActionBar(albumTracks, appState),
             ),
+            if (_model.hasLoadedOnce && _model.canDownload)
+              Builder(builder: (context) {
+                final missing = _model.missingTracks(albumTracks);
+                if (missing.isEmpty) {
+                  return const SliverToBoxAdapter(child: SizedBox.shrink());
+                }
+                return SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: MissingTracksButton(
+                        missingCount: missing.length,
+                        downloadingCount: _model.downloadingCount(missing),
+                        onPressed: () =>
+                            _model.downloadMissing(missing, wait: waitSilently),
+                      ),
+                    ),
+                  ),
+                );
+              }),
             if (!_model.hasLoadedOnce)
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -363,11 +386,8 @@ class _AlbumScreenState extends State<AlbumScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.add_circle_outline, color: Colors.white54),
-            onPressed: () {
-              if (tracks.isNotEmpty) {
-                _showAddToPlaylistDialog(context, tracks.first);
-              }
-            },
+            tooltip: "Ajouter l'album à une playlist",
+            onPressed: () => addTracksToPlaylistFlow(context, tracks),
           ),
           DownloadButton(
             tracks: tracks,
@@ -392,48 +412,6 @@ class _AlbumScreenState extends State<AlbumScreen> {
     );
   }
 
-  void _showAddToPlaylistDialog(BuildContext context, Track track) {
-    final state = context.read<AppState>();
-    final playlists = state.playlists;
-
-    if (playlists.isEmpty) {
-      _showSnack("Aucune playlist. Créez-en une d'abord.");
-      return;
-    }
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text('Ajouter à une playlist',
-            style: TextStyle(color: Colors.white)),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: playlists.length,
-            itemBuilder: (_, i) => ListTile(
-              title: Text(playlists[i].name,
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                state.addToPlaylist(playlists[i].id, track.id);
-                Navigator.pop(ctx);
-                _showSnack('Ajouté à ${playlists[i].name}');
-              },
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child:
-                const Text('Annuler', style: TextStyle(color: Colors.white54)),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showTrackOptions(BuildContext context, Track track) {
     final state = context.read<AppState>();
     showOptionsSheet(context,
@@ -449,7 +427,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                 label: 'Ajouter à la playlist',
                 onTap: () {
                   Navigator.pop(ctx);
-                  _showAddToPlaylistDialog(context, track);
+                  addTracksToPlaylistFlow(context, [track]);
                 },
               ),
               SheetTile(

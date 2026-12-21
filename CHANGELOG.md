@@ -10,6 +10,11 @@ commit.
 ## [Non publié]
 
 ### Ajouté
+- Album déjà en partie sur le NAS : un bouton « Télécharger N titres
+  manquants » récupère d'un coup tout ce qui manque (téléphone et PC).
+- Ajouter un album entier à une playlist, depuis la page de l'album (le
+  bouton « + ») ou son menu « … », avec la possibilité de créer la
+  playlist sur place.
 - Page d'un artiste : « Tout télécharger » envoie au NAS tous ses titres
   qui manquent (albums, EP et singles, sans doublon), un par un, même en
   quittant la page ; la file reprend au lancement suivant si l'app est
@@ -30,6 +35,13 @@ commit.
   l'autre. Le mini-lecteur reste visible sur les pages podcasts.
 - Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
   nouvelles sorties, les artistes suivis et tous les artistes du NAS.
+
+### Corrigé
+- Un titre tout juste téléchargé apparaît tout de suite dans son album :
+  le bouton « télécharger » ne revient plus à la fin, il ne faut plus
+  attendre plusieurs minutes ni repasser par l'accueil.
+- Page album sur téléphone : le bouton « + » n'ajoutait que le premier
+  titre de l'album à la playlist.
 
 ## [2.4.1] - 2026-12-10
 
