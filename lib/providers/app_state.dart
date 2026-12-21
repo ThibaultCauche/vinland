@@ -959,6 +959,8 @@ class AppState extends ChangeNotifier
   void reorderQueue(int oldIndex, int newIndex) =>
       _player.reorderQueue(oldIndex, newIndex);
 
+  int get seekCount => _player.seekCount;
+
   void seek(Duration pos) {
     if (_jamCtl.interceptSeek(pos)) return;
     _player.seek(pos);

@@ -156,13 +156,29 @@ class TempoTracker {
     return (math.sqrt(re * re + im * im) / total, math.atan2(im, re));
   }
 
+  /// Saut dans le titre : le tempo reste le meme, mais les mesures d'avant
+  /// le saut ne tombent plus en rythme avec la suite. On les oublie et on
+  /// recale la pulsation des qu'une seconde de musique confirme le tempo
+  /// deja connu (la premiere vague arrivait 5 a 8 s apres un saut).
+  void resync() {
+    _onsets.clear();
+    _lastLin = -1;
+    _locked = false;
+    _nextBeat = double.infinity;
+    _resyncing = _period != null;
+  }
+
+  bool _resyncing = false;
+
   void _recompute(double now) {
+    if (_resyncing && _onsets.length >= 16 && _resync(now)) return;
     // Signal trop faible (silence, souffle) : pas de pulsation.
     final energy = _onsets.fold<double>(0, (s, e) => s + e.$2);
     if (_onsets.length < 20 || energy < _onsetPeak * 0.5) {
-      _confidence *= 0.5;
+      if (!_resyncing) _confidence *= 0.5;
       return;
     }
+    _resyncing = false;
     final regularities = [for (final p in _candidates) _comb(p, now).$1];
     var bestIndex = 0;
     for (var c = 1; c < _candidates.length; c++) {
@@ -229,6 +245,30 @@ class TempoTracker {
     _setPhase(_period!, phase, now, snap: snap);
   }
 
+  /// Recale la pulsation sur le tempo deja connu, si les mesures depuis le
+  /// saut le confirment.
+  bool _resync(double now) {
+    final period = _period!;
+    final candidates = [for (final p in _candidates) _comb(p, now).$1];
+    var bestIndex = 0;
+    for (var c = 1; c < _candidates.length; c++) {
+      if (candidates[c] * _prior[c] >
+          candidates[bestIndex] * _prior[bestIndex]) {
+        bestIndex = c;
+      }
+    }
+    final best = _candidates[bestIndex];
+    final sameTempo =
+        [1.0, 2.0, 0.5].any((f) => (best * f - period).abs() / period < 0.04);
+    final (regularity, phase) = _comb(period, now);
+    if (!sameTempo || regularity < minConfidence) return false;
+    _resyncing = false;
+    _confidence = regularity;
+    _stable = 5;
+    _setPhase(period, phase, now, snap: true);
+    return true;
+  }
+
   double _refine(double period, double now) {
     var best = period;
     var bestRegularity = -1.0;
@@ -286,6 +326,7 @@ class TempoTracker {
     _confidence = 0;
     _locked = false;
     _stable = 0;
+    _resyncing = false;
     _challenger = null;
     _challengerVotes = 0;
     _lastBeat = -double.infinity;

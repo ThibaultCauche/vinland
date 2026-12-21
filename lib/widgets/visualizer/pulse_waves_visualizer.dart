@@ -24,6 +24,7 @@ class PulseWavesVisualizer extends StatefulWidget {
     this.originKey,
     this.intensity = 1,
     this.trackId,
+    this.seekCount = 0,
   });
 
   final AudioVisualizer visualizer;
@@ -31,6 +32,10 @@ class PulseWavesVisualizer extends StatefulWidget {
 
   /// Titre en cours : le tempo est recherche de zero a chaque titre.
   final String? trackId;
+
+  /// Change a chaque saut dans le titre : meme tempo, mais la pulsation
+  /// est a recaler.
+  final int seekCount;
 
   /// Couleur des vagues ; vert Vinland par defaut.
   final Color? color;
@@ -96,7 +101,11 @@ class _PulseWavesVisualizerState extends State<PulseWavesVisualizer>
       old.visualizer.detach();
       widget.visualizer.attach();
     }
-    if (old.trackId != widget.trackId) _tempo.reset();
+    if (old.trackId != widget.trackId) {
+      _tempo.reset();
+    } else if (old.seekCount != widget.seekCount) {
+      _tempo.resync();
+    }
     _syncTicker();
   }
 

@@ -15,7 +15,8 @@ commit.
   vague à chaque temps, à intervalles réguliers, au lieu de chercher
   chaque coup un par un (beaucoup étaient ratés, les vagues tombaient au
   hasard). Il faut 2 à 3 secondes pour trouver le rythme d'un titre ;
-  sans pulsation nette (piano, voix seule), seul le halo respire.
+  sans pulsation nette (piano, voix seule), seul le halo respire. Après un
+  saut dans le morceau, les vagues reprennent en une seconde environ.
 
 ## [2.4.1] - 2026-12-10
 

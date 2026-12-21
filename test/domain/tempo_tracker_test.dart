@@ -157,4 +157,30 @@ void main() {
     expect(longestGap, lessThan(1.0));
     expect(settled.length, greaterThan(45));
   });
+
+  test('apres un saut dans le titre, les vagues reprennent vite et en rythme',
+      () {
+    // 20 s de musique a 126 BPM, puis saut : la pulsation se decale d'un
+    // demi-temps par rapport a l'horloge.
+    const period = 60 / 126;
+    final before = grid(126, 0, 20);
+    final after = grid(126, 20, 40, 0.13 + period / 2);
+    final kicks = drums([...before, ...after]);
+    final tracker = TempoTracker();
+    final random = math.Random(2);
+    final fired = <double>[];
+    var nextSample = 0.0;
+    for (var t = 0.0; t < 40; t += 1 / 60) {
+      if (t >= 20 && t - 1 / 60 < 20) tracker.resync();
+      while (nextSample <= t) {
+        tracker.addSample(nextSample, kicks(nextSample));
+        nextSample += 0.045 + random.nextDouble() * 0.012;
+      }
+      if (tracker.advance(t)) fired.add(t);
+    }
+    final afterSeek = fired.where((t) => t >= 20).toList();
+    expect(afterSeek.first, lessThan(22.5));
+    expect(meanError(afterSeek.where((t) => t > 23).toList(), after),
+        lessThan(0.03));
+  });
 }
