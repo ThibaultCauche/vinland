@@ -35,6 +35,12 @@ import 'services/just_audio_player_engine.dart';
 import 'services/media_kit_player_engine.dart';
 import 'services/deep_link_service.dart';
 import 'controllers/tiktok_share_controller.dart';
+import 'controllers/artist_controller.dart';
+import 'controllers/podcast_controller.dart';
+import 'services/podcast_adapters.dart';
+import 'services/podcast_service.dart';
+import 'services/artist_follow_adapters.dart';
+import 'services/profile_mirror.dart';
 import 'services/download_worker_service.dart';
 import 'services/tiktok/web_audio_link.dart';
 import 'services/tiktok/app_state_tiktok_library.dart';
@@ -283,6 +289,39 @@ Future<void> main() async {
             backgroundColor: const Color(0xFF2A2A2A),
           ));
       };
+    // Parties du profil gardees sur le compte Navidrome (meme profil sur
+    // tous les appareils).
+    final profileMirror = NavidromeProfileMirror(navidrome, labels: const {
+      ArtistController.profileKey: 'Vinland: artistes suivis',
+      PodcastController.profileKey: 'Vinland: podcasts',
+    });
+    // Artistes : abonnements, nouvelles sorties, discographie entiere.
+    final artists = ArtistController(
+      mirror: profileMirror,
+      library: AppStateArtistLibrary(appState),
+      catalog: DeezerArtistCatalog(discovery),
+      worker: DownloadWorkerService(),
+      store: FileArtistFollowStore(() async {
+        final root = await getApplicationSupportDirectory();
+        return Directory(p.join(root.path, 'userdata'));
+      }),
+    )..onNotice = showAppMessage;
+    // Podcasts : flux RSS lus et telecharges sur l'appareil.
+    final podcasts = PodcastController(
+      mirror: profileMirror,
+      playback: AppStatePodcastPlayback(appState),
+      source: PodcastService(),
+      store: FilePodcastStore(
+        userdata: () async {
+          final root = await getApplicationSupportDirectory();
+          return Directory(p.join(root.path, 'userdata'));
+        },
+        downloads: () async {
+          final root = await getApplicationSupportDirectory();
+          return Directory(p.join(root.path, 'podcasts'));
+        },
+      ),
+    )..onNotice = showAppMessage;
     final sharedInbox = SharedTextInbox();
     Future<void> drainSharedInbox() async {
       for (final text in await sharedInbox.takePending()) {
@@ -292,7 +331,14 @@ Future<void> main() async {
 
     sharedInbox.onPendingChanged = () => unawaited(drainSharedInbox());
     unawaited(drainSharedInbox());
-    AppLifecycleListener(onResume: () => unawaited(drainSharedInbox()));
+    AppLifecycleListener(
+        onResume: () {
+          unawaited(drainSharedInbox());
+          // Abonnements changes sur un autre appareil entre-temps.
+          unawaited(artists.pullProfile());
+          unawaited(podcasts.pullProfile());
+        },
+        onPause: () => unawaited(podcasts.flushProfile()));
 
     runApp(VinlandApp(
       audioHandler: audioHandler,
@@ -301,6 +347,8 @@ Future<void> main() async {
       navidrome: navidrome,
       discovery: discovery,
       tiktokShares: tiktokShares,
+      artists: artists,
+      podcasts: podcasts,
     ));
   }, (error, stack) {
     debugPrint('ZONE ERROR: $error\n$stack');
@@ -314,6 +362,8 @@ class VinlandApp extends StatelessWidget {
   final NavidromeService navidrome;
   final DiscoveryService discovery;
   final TikTokShareController tiktokShares;
+  final ArtistController artists;
+  final PodcastController podcasts;
   const VinlandApp({
     super.key,
     required this.audioHandler,
@@ -322,6 +372,8 @@ class VinlandApp extends StatelessWidget {
     required this.navidrome,
     required this.discovery,
     required this.tiktokShares,
+    required this.artists,
+    required this.podcasts,
   });
 
   @override
@@ -342,6 +394,8 @@ class VinlandApp extends StatelessWidget {
           Provider<MusicService>.value(value: music),
           Provider<NavidromeService>.value(value: navidrome),
           Provider<DiscoveryService>.value(value: discovery),
+          ChangeNotifierProvider<ArtistController>.value(value: artists),
+          ChangeNotifierProvider<PodcastController>.value(value: podcasts),
           ChangeNotifierProvider<TikTokShareController>.value(
               value: tiktokShares),
           Provider<VinlandAudioHandler>.value(value: audioHandler),

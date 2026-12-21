@@ -1073,6 +1073,20 @@ class AppState extends ChangeNotifier
     _notify();
   }
 
+  /// Ajoute tout un lot de titres (un album entier...) a une playlist.
+  /// Retourne le nombre de titres ajoutes (ceux deja presents sont ignores).
+  Future<int> addTracksToPlaylist(String playlistId, List<Track> tracks) async {
+    final added =
+        await _music.addTracksToPlaylist(playlistId, tracks.map((t) => t.id));
+    if (_autoDownloadLikes) {
+      for (final t in tracks) {
+        unawaited(downloadTrackOffline(t));
+      }
+    }
+    _notify();
+    return added;
+  }
+
   Future<void> removeFromPlaylist(String playlistId, String trackId) async {
     await _music.removeFromPlaylist(playlistId, trackId);
     _notify();
@@ -1400,9 +1414,27 @@ class AppState extends ChangeNotifier
   Future<void> handleTrackDownloaded(String artist, String title,
       {int albumCount = 5}) async {
     await _music.syncRecentlyAdded(albumCount: albumCount);
-    await _music.findAndAdoptTrack(artist, title);
+    var found = await _music.findAndAdoptTrack(artist, title);
+    // Le worker dit "termine" des que le fichier est range et le scan
+    // Navidrome lance, mais l'index de recherche Navidrome peut mettre
+    // quelques secondes de plus a le voir : sans ces nouveaux essais, le
+    // bouton telecharger reapparaissait et il fallait attendre plusieurs
+    // minutes une synchro complete (retour utilisateur, album Sleep Token).
+    for (final delay in _downloadedTrackRetryDelays) {
+      if (found) break;
+      _notify();
+      await Future<void>.delayed(delay);
+      found = await _music.findAndAdoptTrack(artist, title);
+    }
     _notify();
   }
+
+  static const _downloadedTrackRetryDelays = [
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 12),
+    Duration(seconds: 20),
+  ];
 
   final _downloadWorker = DownloadWorkerService();
 

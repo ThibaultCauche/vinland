@@ -82,11 +82,13 @@ class _PlayerVisualizerState extends State<PlayerVisualizer> {
             !state.playbackSettings.visualizerEnabled) {
           return const SizedBox.shrink();
         }
-        return Selector<AppState, (bool, Color?)>(
-          selector: (_, s) => (s.displayIsPlaying, s.dominantColor),
+        return Selector<AppState, (bool, Color?, String?)>(
+          selector: (_, s) =>
+              (s.displayIsPlaying, s.dominantColor, s.currentTrack?.id),
           builder: (context, data, _) => PulseWavesVisualizer(
             visualizer: state.visualizer,
             playing: data.$1,
+            trackId: data.$3,
             color: PulseWavesVisualizer.colorFromCover(data.$2),
             origin: widget.origin,
             originKey: widget.originKey,

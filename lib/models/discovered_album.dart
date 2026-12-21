@@ -8,6 +8,9 @@ class DiscoveredAlbum {
   final int? nbTracks;
   final String? releaseDate;
   final String? genre;
+
+  /// Type de sortie Deezer : 'album', 'ep', 'single' ou 'compile'.
+  final String? recordType;
   bool isInLibrary;
 
   DiscoveredAlbum({
@@ -20,6 +23,7 @@ class DiscoveredAlbum {
     this.nbTracks,
     this.releaseDate,
     this.genre,
+    this.recordType,
     this.isInLibrary = false,
   });
 
@@ -37,6 +41,7 @@ class DiscoveredAlbum {
       nbTracks: json['nb_tracks'] as int?,
       releaseDate: json['release_date']?.toString(),
       genre: json['genre_id']?.toString(),
+      recordType: json['record_type']?.toString(),
     );
   }
 
@@ -48,5 +53,6 @@ class DiscoveredAlbum {
         'cover_big': coverBigUrl,
         'nb_tracks': nbTracks,
         'release_date': releaseDate,
+        'record_type': recordType,
       };
 }
