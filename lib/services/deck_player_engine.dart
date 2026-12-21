@@ -74,21 +74,48 @@ class DeckPlayerEngine implements PlayerEngine {
 
   // --- Volume -----------------------------------------------------------
   //
-  // Trois facteurs multiplies par platine : le volume choisi par
+  // Quatre facteurs multiplies par platine : le volume choisi par
   // l'utilisateur (curseur desktop, commun aux deux), le gain ReplayGain du
-  // titre charge, et la position dans le fondu.
+  // titre charge, la position dans le fondu, et la baisse pendant qu'une
+  // autre app parle (GPS, voir AudioInterruptions), commune aux deux.
 
+  double _duck = 1.0;
+  Timer? _duckTimer;
   double _master = 1.0;
   final List<double> _gain = [1.0, 1.0];
   final List<double> _fade = [1.0, 1.0];
 
   Future<void> _applyVolume(int deck) async {
     try {
-      await _decks[deck].setVolume(_master * _gain[deck] * _fade[deck]);
+      await _decks[deck].setVolume(_master * _gain[deck] * _fade[deck] * _duck);
     } catch (_) {
       // Moteur en cours d'arret/liberation : le volume sera repose au
       // prochain chargement.
     }
+  }
+
+  /// Baisse la musique a [factor] (0..1) en ~0,3 s, ou la remonte (1) :
+  /// une rampe plutot qu'un saut, qui s'entendait comme une coupure.
+  void setDuck(double factor,
+      {Duration ramp = const Duration(milliseconds: 300)}) {
+    _duckTimer?.cancel();
+    final target = factor.clamp(0.0, 1.0);
+    final steps = math.max(1, ramp.inMilliseconds ~/ fadeTick.inMilliseconds);
+    final start = _duck;
+    var step = 0;
+    void tick() {
+      step++;
+      _duck = start + (target - start) * (step / steps);
+      unawaited(_applyVolume(0));
+      unawaited(_applyVolume(1));
+    }
+
+    tick();
+    if (step >= steps) return;
+    _duckTimer = Timer.periodic(fadeTick, (timer) {
+      tick();
+      if (step >= steps) timer.cancel();
+    });
   }
 
   /// Gain ReplayGain (0..1) du titre de la platine active.
@@ -342,6 +369,7 @@ class DeckPlayerEngine implements PlayerEngine {
   @override
   Future<void> dispose() async {
     _fadeTimer?.cancel();
+    _duckTimer?.cancel();
     for (final sub in _subs) {
       await sub.cancel();
     }

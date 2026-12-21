@@ -18,6 +18,7 @@ import 'providers/app_state.dart';
 import 'controllers/jam_controller.dart';
 import 'controllers/party_controller.dart';
 import 'controllers/party_environment.dart';
+import 'services/audio_interruptions.dart';
 import 'services/discovery_service.dart';
 import 'services/jam_service.dart';
 import 'services/navidrome_service.dart';
@@ -168,6 +169,10 @@ Future<void> main() async {
     PlayerEngine createEngine() {
       if (useMediaKit) return MediaKitPlayerEngine();
       final engine = JustAudioPlayerEngine(ja.AudioPlayer(
+        // Interruptions (GPS, appel, casque debranche) gerees par
+        // AudioInterruptions : just_audio ne baissait pas la musique quand
+        // le GPS parlait.
+        handleInterruptions: false,
         // Buffers plus genereux : absorbe les micro-coupures dues a la
         // latence variable du lien Tailscale vers le NAS au lieu de couper
         // le son.
@@ -187,8 +192,8 @@ Future<void> main() async {
     if (useMediaKit) MediaKit.ensureInitialized();
     // Enveloppe routable : la lecture peut partir sur une Chromecast (voir
     // CastController) sans que le reste de l'app change de moteur.
-    final PlayerEngine engine =
-        RoutedPlayerEngine(DeckPlayerEngine(createEngine(), createEngine()));
+    final decks = DeckPlayerEngine(createEngine(), createEngine());
+    final PlayerEngine engine = RoutedPlayerEngine(decks);
 
     final audioHandler = await AudioService.init(
       builder: () => VinlandAudioHandler(engine),
@@ -231,6 +236,22 @@ Future<void> main() async {
           : AudioVisualizer.disabled(),
     );
     unawaited(appState.initialize());
+    // Baisse la musique quand le GPS ou une appli de sport parle, pause
+    // pendant un appel (Android).
+    if (!useMediaKit &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(AudioInterruptions(
+        isPlaying: () => appState.isPlaying,
+        pause: () {
+          if (appState.isPlaying) appState.togglePlayPause();
+        },
+        resume: () {
+          if (!appState.isPlaying) appState.togglePlayPause();
+        },
+        setDuck: decks.setDuck,
+      ).attach());
+    }
     // Boutons precedent / lecture / suivant au survol de l'icone dans la
     // barre des taches.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {

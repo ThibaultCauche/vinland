@@ -9,6 +9,14 @@ commit.
 
 ## [Non publié]
 
+### Corrigé
+- Android : quand le GPS ou une appli de sport parle, la musique baisse
+  nettement (environ 4 fois moins fort) le temps de l'annonce, puis
+  remonte en douceur. Avant, elle restait presque au même volume et
+  couvrait la voix. Après une annonce, le volume égalisé du titre est
+  bien gardé (il était remis à fond). Pendant un appel, la musique se met
+  en pause et reprend ensuite, comme avant.
+
 ## [2.4.1] - 2026-12-10
 
 ### Corrigé
