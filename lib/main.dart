@@ -36,6 +36,7 @@ import 'services/deep_link_service.dart';
 import 'controllers/tiktok_share_controller.dart';
 import 'controllers/artist_controller.dart';
 import 'services/artist_follow_adapters.dart';
+import 'services/profile_mirror.dart';
 import 'services/download_worker_service.dart';
 import 'services/tiktok/web_audio_link.dart';
 import 'services/tiktok/app_state_tiktok_library.dart';
@@ -264,8 +265,15 @@ Future<void> main() async {
             backgroundColor: const Color(0xFF2A2A2A),
           ));
       };
+    // Parties du profil gardees sur le compte Navidrome (meme profil sur
+    // tous les appareils).
+    final profileMirror = NavidromeProfileMirror(navidrome, labels: const {
+      ArtistController.profileKey: 'Vinland: artistes suivis',
+      'podcasts': 'Vinland: podcasts',
+    });
     // Artistes : abonnements, nouvelles sorties, discographie entiere.
     final artists = ArtistController(
+      mirror: profileMirror,
       library: AppStateArtistLibrary(appState),
       catalog: DeezerArtistCatalog(discovery),
       worker: DownloadWorkerService(),
@@ -283,7 +291,11 @@ Future<void> main() async {
 
     sharedInbox.onPendingChanged = () => unawaited(drainSharedInbox());
     unawaited(drainSharedInbox());
-    AppLifecycleListener(onResume: () => unawaited(drainSharedInbox()));
+    AppLifecycleListener(onResume: () {
+      unawaited(drainSharedInbox());
+      // Abonnements changes sur un autre appareil entre-temps.
+      unawaited(artists.pullProfile());
+    });
 
     runApp(VinlandApp(
       audioHandler: audioHandler,

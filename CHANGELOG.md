@@ -17,7 +17,8 @@ commit.
 - S'abonner à un artiste : Vinland vérifie ses sorties au lancement puis
   toutes les 6 heures et prévient d'une nouveauté. Option par artiste
   « Télécharger les nouvelles sorties » pour qu'elles arrivent seules sur
-  le NAS.
+  le NAS. Les abonnements suivent le compte : les mêmes sur le PC,
+  le téléphone et tout nouvel appareil.
 - Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
   nouvelles sorties, les artistes suivis et tous les artistes du NAS.
 

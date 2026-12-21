@@ -7,6 +7,7 @@ import 'package:vinland/models/discovered_album.dart';
 import 'package:vinland/models/discovered_artist.dart';
 import 'package:vinland/models/discovered_track.dart';
 import 'package:vinland/services/download_worker_service.dart';
+import 'package:vinland/services/profile_mirror.dart';
 
 import '../fakes/fake_artists.dart';
 import '../fakes/fake_screen_deps.dart';
@@ -46,8 +47,10 @@ void main() {
     notices = [];
   });
 
-  Future<ArtistController> open({ArtistDownloadWait? wait}) async {
+  Future<ArtistController> open(
+      {ArtistDownloadWait? wait, ProfileMirror? mirror}) async {
     final c = ArtistController(
+      mirror: mirror,
       library: library,
       catalog: catalog,
       worker: worker,
@@ -162,6 +165,89 @@ void main() {
       expect(again.isFollowing('Sleep Token'), isTrue);
       again.dispose();
     });
+  });
+
+  group('meme profil sur tous les appareils', () {
+    test('un abonnement pris sur le PC est retrouve sur un nouvel appareil',
+        () async {
+      final mirror = MemoryProfileMirror();
+      final pc = await open(mirror: mirror);
+      await pc.follow('Sleep Token');
+      await pc.setAutoDownload('Sleep Token', true);
+      pc.dispose(); // envoie ce qui attendait encore
+      await pumpEventQueue();
+
+      // Nouvel appareil : rien en local.
+      store = MemoryArtistFollowStore();
+      final phone = await open(mirror: mirror);
+      await pumpEventQueue();
+
+      expect(phone.isFollowing('Sleep Token'), isTrue);
+      expect(phone.followOf('Sleep Token')!.autoDownload, isTrue);
+      phone.dispose();
+    });
+
+    test('un desabonnement sur un autre appareil arrive au retour dans l app',
+        () async {
+      final mirror = MemoryProfileMirror();
+      final c = await open(mirror: mirror);
+      await c.follow('Sleep Token');
+      c.dispose();
+      await pumpEventQueue();
+      final phone = await open(mirror: mirror);
+      await pumpEventQueue();
+
+      mirror.data[ArtistController.profileKey] = {
+        'follows': [],
+        'releases': []
+      };
+      await phone.pullProfile();
+
+      expect(phone.follows, isEmpty);
+      phone.dispose();
+    });
+
+    test('rien sur le serveur : les abonnements de l appareil y sont publies',
+        () async {
+      await store.save(
+          'thibault',
+          ArtistFollowData(follows: [
+            FollowedArtist(deezerId: 7, name: 'Sleep Token', followedAt: now),
+          ]));
+      final mirror = MemoryProfileMirror();
+      final c = await open(mirror: mirror);
+      c.dispose();
+      await pumpEventQueue();
+
+      expect(
+          (mirror.data[ArtistController.profileKey]!['follows'] as List)
+              .single['name'],
+          'Sleep Token');
+    });
+  });
+
+  test('le miroir du profil est retrouve parmi les playlists du compte', () {
+    final playlists = [
+      {
+        'id': '9',
+        'owner': 'ami',
+        'comment': '${profileMirrorTagPrefix}artists:{"x":1}'
+      },
+      {
+        'id': '5',
+        'owner': 'thibault',
+        'comment': '${profileMirrorTagPrefix}podcasts:{"p":1}'
+      },
+      {
+        'id': '3',
+        'owner': 'thibault',
+        'comment': '${profileMirrorTagPrefix}artists:{"follows":[]}'
+      },
+    ];
+    final found = findProfileMirror(playlists, 'thibault', 'artists');
+    expect(found!.$1, '3');
+    expect(found.$2, {'follows': []});
+    expect(findProfileMirror(playlists, 'ami', 'podcasts'), isNull);
   });
 
   group('tout telecharger', () {
