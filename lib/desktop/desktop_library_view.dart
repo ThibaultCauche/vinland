@@ -9,8 +9,9 @@ import 'glass.dart';
 import '../controllers/artist_controller.dart';
 import '../domain/artist_follow.dart';
 import '../widgets/library_artists_view.dart';
+import '../widgets/podcasts/podcast_views.dart';
 
-enum _LibrarySection { playlists, albums, artists }
+enum _LibrarySection { playlists, albums, artists, podcasts }
 
 /// Bibliotheque desktop : grille de playlists/albums dans des cartes en
 /// verre. L'import de fichiers locaux a son propre onglet dans la sidebar
@@ -21,6 +22,7 @@ class DesktopLibraryView extends StatefulWidget {
   final ValueChanged<Album> onOpenAlbum;
   final ValueChanged<String> onOpenArtist;
   final ValueChanged<NewRelease> onOpenRelease;
+  final PodcastNav podcastNav;
 
   const DesktopLibraryView({
     super.key,
@@ -28,6 +30,7 @@ class DesktopLibraryView extends StatefulWidget {
     required this.onOpenAlbum,
     required this.onOpenArtist,
     required this.onOpenRelease,
+    required this.podcastNav,
   });
 
   @override
@@ -99,46 +102,60 @@ class _DesktopLibraryViewState extends State<DesktopLibraryView> {
                     onTap: () =>
                         setState(() => _section = _LibrarySection.artists),
                   ),
+                  const SizedBox(width: 8),
+                  _SegmentButton(
+                    label: 'Podcasts',
+                    active: _section == _LibrarySection.podcasts,
+                    onTap: () =>
+                        setState(() => _section = _LibrarySection.podcasts),
+                  ),
                 ],
               ),
               const SizedBox(height: 20),
               Expanded(
-                child: _section == _LibrarySection.artists
-                    ? LibraryArtistsView(
+                child: _section == _LibrarySection.podcasts
+                    ? PodcastsHomeView(
+                        nav: widget.podcastNav,
                         padding: const EdgeInsets.only(
                             right: 24, bottom: DesktopGlass.playerBarReserve),
-                        onOpenArtist: widget.onOpenArtist,
-                        onOpenRelease: widget.onOpenRelease,
                       )
-                    : _section == _LibrarySection.playlists
-                        ? _grid(
-                            count: playlists.length,
-                            builder: (i) {
-                              final pl = playlists[i];
-                              return _GridTile(
-                                title: pl.name,
-                                subtitle: '${pl.trackIds.length} titre(s)',
-                                coverPath: firstTrackCover(pl),
-                                icon: Icons.queue_music,
-                                onTap: () => widget.onOpenPlaylist(pl),
-                              );
-                            },
-                            empty: 'Aucune playlist',
+                    : _section == _LibrarySection.artists
+                        ? LibraryArtistsView(
+                            padding: const EdgeInsets.only(
+                                right: 24,
+                                bottom: DesktopGlass.playerBarReserve),
+                            onOpenArtist: widget.onOpenArtist,
+                            onOpenRelease: widget.onOpenRelease,
                           )
-                        : _grid(
-                            count: albums.length,
-                            builder: (i) {
-                              final album = albums[i];
-                              return _GridTile(
-                                title: album.title,
-                                subtitle: album.artist,
-                                coverPath: album.coverPath,
-                                icon: Icons.album,
-                                onTap: () => widget.onOpenAlbum(album),
-                              );
-                            },
-                            empty: 'Aucun album like',
-                          ),
+                        : _section == _LibrarySection.playlists
+                            ? _grid(
+                                count: playlists.length,
+                                builder: (i) {
+                                  final pl = playlists[i];
+                                  return _GridTile(
+                                    title: pl.name,
+                                    subtitle: '${pl.trackIds.length} titre(s)',
+                                    coverPath: firstTrackCover(pl),
+                                    icon: Icons.queue_music,
+                                    onTap: () => widget.onOpenPlaylist(pl),
+                                  );
+                                },
+                                empty: 'Aucune playlist',
+                              )
+                            : _grid(
+                                count: albums.length,
+                                builder: (i) {
+                                  final album = albums[i];
+                                  return _GridTile(
+                                    title: album.title,
+                                    subtitle: album.artist,
+                                    coverPath: album.coverPath,
+                                    icon: Icons.album,
+                                    onTap: () => widget.onOpenAlbum(album),
+                                  );
+                                },
+                                empty: 'Aucun album like',
+                              ),
               ),
             ],
           ),
