@@ -1,4 +1,5 @@
 import 'desktop_offline_action.dart';
+import '../widgets/missing_tracks_button.dart';
 import '../domain/offline_playback.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -150,6 +151,27 @@ class _DesktopAlbumViewState extends State<DesktopAlbumView> {
                   ),
                 ),
                 const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                if (_model.hasLoadedOnce && _model.canDownload)
+                  Builder(builder: (context) {
+                    final missing = _model.missingTracks(albumTracks);
+                    if (missing.isEmpty) {
+                      return const SliverToBoxAdapter(child: SizedBox.shrink());
+                    }
+                    return SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: MissingTracksButton(
+                            missingCount: missing.length,
+                            downloadingCount: _model.downloadingCount(missing),
+                            onPressed: () => _model.downloadMissing(missing,
+                                wait: waitSilently),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
                 if (!_model.hasLoadedOnce)
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),

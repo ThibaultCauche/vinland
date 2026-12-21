@@ -120,6 +120,38 @@ abstract class ScreenModel extends ChangeNotifier {
     return true;
   }
 
+  /// Titres de [tracks] pas encore demandes au worker (ni en cours, ni en
+  /// echec deja signale : un echec peut etre relance).
+  List<DiscoveredTrack> notYetRequested(Iterable<DiscoveredTrack> tracks) => [
+        for (final t in tracks)
+          if (_downloadStates[t.id] != DownloadUiState.downloading) t,
+      ];
+
+  /// Nombre de titres de [tracks] en cours de telechargement.
+  int downloadingCount(Iterable<DiscoveredTrack> tracks) => tracks
+      .where((t) => _downloadStates[t.id] == DownloadUiState.downloading)
+      .length;
+
+  /// Lance le telechargement de tous les titres de [missing] qui ne sont
+  /// pas deja en cours, sans popup par titre (ils s'empileraient) : l'icone
+  /// de chaque ligne suit l'etat. Les titres partent un par un vers le
+  /// worker (il les traite de toute facon a la suite) : demander 15 titres
+  /// d'un coup saturait le NAS et faisait expirer les derniers.
+  Future<void> downloadMissing(Iterable<DiscoveredTrack> missing,
+      {required DownloadWaiter wait}) async {
+    final todo = notYetRequested(missing);
+    // Toutes les lignes passent tout de suite en attente (cercle) : on voit
+    // que le clic a ete pris en compte pour tout l'album.
+    for (final t in todo) {
+      _downloadStates[t.id] = DownloadUiState.downloading;
+    }
+    changed();
+    for (final t in todo) {
+      if (_disposed) return;
+      await downloadTrack(t, wait: wait);
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;

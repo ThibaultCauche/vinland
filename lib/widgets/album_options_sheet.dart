@@ -5,6 +5,7 @@ import '../models/album.dart';
 import '../models/pinned_item.dart';
 import '../models/track.dart';
 import '../services/deep_link_service.dart';
+import 'add_to_playlist_dialog.dart';
 import 'artist_options_sheet.dart';
 import 'bottom_sheet_common.dart';
 
@@ -88,6 +89,14 @@ void showAlbumOptions(BuildContext context, Album album) {
                   title: album.title,
                   subtitle: album.artist,
                 ));
+              },
+            ),
+            SheetTile(
+              icon: Icons.add_circle_outline,
+              label: 'Ajouter à une playlist',
+              onTap: () {
+                Navigator.pop(ctx);
+                addTracksToPlaylistFlow(context, tracks);
               },
             ),
             SheetTile(
