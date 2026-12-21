@@ -192,7 +192,7 @@ void main() {
     // telephone, avec des trous de 7 a 11 s.
     final kicks = drums(grid(126, 0, 60));
     final ghosts = drums(grid(189, 0, 60, 0.3));
-    double bass(double t) => math.max(kicks(t), 0.6 + (ghosts(t) - 0.6) * 0.7);
+    double bass(double t) => math.max(kicks(t), 0.6 + (ghosts(t) - 0.6) * 0.8);
     final tracker = TempoTracker();
     final random = math.Random(4);
     final fired = <double>[];

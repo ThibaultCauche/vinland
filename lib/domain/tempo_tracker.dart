@@ -218,9 +218,15 @@ class TempoTracker {
 
     final current = _period;
     final bool snap;
+    // Un tempo dans un rapport simple avec l'actuel (double, moitie, 3/2,
+    // 2/3...) n'est qu'une autre facon de compter la meme musique : sur le
+    // telephone, Flower In A Hurricane (126 BPM) passait sans cesse a 190
+    // BPM (3/2), et chaque passage eteignait les vagues 5 a 11 s. Dans un
+    // meme titre on garde le tempo trouve, sans le remettre en cause.
+    final alias = current != null && _isAlias(best, current);
     if (current != null && (best - current).abs() / current < 0.04) {
       _stable = math.min(_stable + 1, 8);
-    } else {
+    } else if (!alias) {
       _stable = math.max(_stable - 2, 0);
     }
     if (current == null || (best - current).abs() / current < 0.04) {
@@ -229,7 +235,9 @@ class TempoTracker {
       snap = current == null;
       _challenger = null;
       _challengerVotes = 0;
-    } else if (span < 4 || _comb(best, now).$1 < 1.2 * _comb(current, now).$1) {
+    } else if (alias ||
+        span < 4 ||
+        _comb(best, now).$1 < 1.2 * _comb(current, now).$1) {
       // Autre tempo, mais pas nettement plus regulier que l'actuel, ou
       // trop peu d'historique pour en etre sur : on garde l'actuel.
       snap = false;
@@ -267,7 +275,7 @@ class TempoTracker {
     // Le tempo du titre n'a pas change : il suffit que les mesures depuis
     // le saut tombent assez regulierement sur sa grille.
     final (regularity, phase) = _comb(period, now);
-    if (regularity < minConfidence) return false;
+    if (regularity < keepConfidence) return false;
     _resyncing = false;
     _confidence = regularity;
     _stable = 5;
@@ -287,6 +295,12 @@ class TempoTracker {
       }
     }
     return best;
+  }
+
+  static bool _isAlias(double a, double b) {
+    final ratio = a / b;
+    return const [0.5, 2 / 3, 1.5, 2.0, 1 / 3, 3.0, 0.75, 4 / 3]
+        .any((r) => (ratio - r).abs() / r < 0.04);
   }
 
   static bool _preferred(double period) => period >= 0.43 && period <= 0.86;
