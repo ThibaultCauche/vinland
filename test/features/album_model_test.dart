@@ -139,6 +139,53 @@ void main() {
       expect(model.downloadStateOf(missing.id), isNull);
       expect(library.downloaded, ['Daft Punk - Manquant']);
       expect(worker.requests, ['Daft Punk - Manquant (Discovery)']);
+      // Le titre arrive fait maintenant partie de l'album : plus de bouton
+      // telecharger qui reapparait (l'album recu a l'ouverture ne le
+      // connaissait pas).
+      expect(model.localTracks.map((t) => t.id), contains('t4'));
+      expect(model.missingTracks(model.localTracks), isEmpty);
+      model.dispose();
+    });
+
+    test('suit l album tel qu il est dans la bibliotheque apres une synchro',
+        () async {
+      final model = open();
+      await pumpEventQueue();
+      library.allTracks = [
+        ...library.allTracks,
+        track('t5', 'Manquant', album: 'Autre nom chez Navidrome'),
+      ];
+      library.albums = [
+        Album(
+            id: 'al-99',
+            title: '99',
+            artist: 'Daft Punk',
+            trackIds: ['t1', 't2', 't5']),
+      ];
+
+      expect(model.missingTracks(model.localTracks), isEmpty);
+      model.dispose();
+    });
+
+    test('un album partiel : un bouton pour tous les titres manquants',
+        () async {
+      discovery.albumTracks[5] = [
+        deezerTrack(50, 'Alpha'),
+        deezerTrack(51, 'Zeta'),
+        deezerTrack(52, 'Manquant'),
+        deezerTrack(53, 'Autre manquant'),
+      ];
+      final model = open();
+      await pumpEventQueue();
+      final missing = model.missingTracks(model.localTracks);
+      expect(missing.map((t) => t.id), [52, 53]);
+
+      await model.downloadMissing(missing, wait: doneAtOnce);
+
+      expect(worker.requests, [
+        'Daft Punk - Manquant (Discovery)',
+        'Daft Punk - Autre manquant (Discovery)',
+      ]);
       model.dispose();
     });
 
