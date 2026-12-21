@@ -54,6 +54,10 @@ commit.
   attendre plusieurs minutes ni repasser par l'accueil.
 - Page album sur téléphone : le bouton « + » n'ajoutait que le premier
   titre de l'album à la playlist.
+- Page album : un titre téléchargé sous le nom de son single (par
+  exemple « RHYNO (from GTAVI: The Album) », rangé à part par le NAS)
+  est reconnu dans l'album complet. Il n'affiche plus « télécharger » et
+  se lit avec le reste de l'album.
 
 ## [2.4.1] - 2026-12-10
 

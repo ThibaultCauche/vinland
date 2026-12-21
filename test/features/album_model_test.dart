@@ -108,6 +108,24 @@ void main() {
       model.dispose();
     });
 
+    test(
+        'un titre range sous son single se lit avec l album complet '
+        '(GTA VI : RHYNO restait a telecharger et hors de la lecture)',
+        () async {
+      library.allTracks.add(track('t5', 'Manquant (from 99: The Album)',
+          album: 'Manquant (from 99: The Album)'));
+      // Single d'un titre qui n'est pas dans cet album : reste a part.
+      library.allTracks.add(track('t6', 'Autre', album: 'Autre'));
+      final model = open();
+      await pumpEventQueue();
+
+      expect(
+          model.localTracks.map((t) => t.id), containsAll(['t1', 't2', 't5']));
+      expect(model.localTracks.map((t) => t.id), isNot(contains('t6')));
+      expect(model.missingTracks(model.localTracks), isEmpty);
+      model.dispose();
+    });
+
     test('recharge le tracklist a la fin d une synchro NAS', () async {
       final model = open();
       await pumpEventQueue();
