@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vinland/features/discovered_album/discovered_album_model.dart';
 import 'package:vinland/services/download_worker_service.dart';
@@ -61,12 +63,23 @@ void main() {
     final missing = model.tracks.where((t) => matches[t.id] == null);
     final wait = ManualWait();
 
-    model.downloadMissing(missing, wait: wait.call);
+    unawaited(model.downloadMissing(missing, wait: wait.call));
     await pumpEventQueue();
 
-    expect(worker.requests, hasLength(2));
+    // Toutes les lignes en attente tout de suite, mais un titre a la fois
+    // envoye au worker.
     expect(model.downloadStateOf(2), DownloadUiState.downloading);
     expect(model.downloadStateOf(3), DownloadUiState.downloading);
+    expect(worker.requests, hasLength(1));
+
+    // Un second clic pendant ce temps ne redemande rien.
+    unawaited(model.downloadMissing(missing, wait: wait.call));
+    await pumpEventQueue();
+    expect(worker.requests, hasLength(1));
+
+    wait.finish(DownloadJobState.done);
+    await pumpEventQueue();
+    expect(worker.requests, hasLength(2));
     model.dispose();
   });
 
