@@ -137,6 +137,28 @@ void main() {
     expect(deck.volume, 0.5, reason: 'le curseur affiche le volume choisi');
   });
 
+  test(
+      'pendant que le GPS parle la musique baisse en douceur puis revient '
+      'a son volume egalise', () {
+    fakeAsync((async) {
+      deck.setTrackGain(0.5);
+      async.flushMicrotasks();
+      deck.setDuck(0.25);
+      async.flushMicrotasks();
+      expect(a.volume, lessThan(0.5), reason: 'la rampe commence');
+      expect(a.volume, greaterThan(0.125), reason: 'sans saut brutal');
+      async.elapse(const Duration(milliseconds: 400));
+      expect(a.volume, closeTo(0.125, 1e-9));
+      expect(b.volume, closeTo(0.25, 1e-9), reason: 'les deux platines');
+
+      deck.setDuck(1);
+      async.elapse(const Duration(milliseconds: 400));
+      // Pas de volume double a la fin (just_audio le faisait) : le
+      // volume egalise du titre est retrouve.
+      expect(a.volume, closeTo(0.5, 1e-9));
+    });
+  });
+
   test('file changee : prechargement annule, platine liberee', () async {
     await startOnA('a.mp3');
     await deck.preload(item('b.mp3'));
