@@ -9,6 +9,14 @@ commit.
 
 ## [Non publié]
 
+### Modifié
+- Visuel du lecteur (Android) : les vagues suivent maintenant le tempo du
+  morceau. L'app mesure en continu la pulsation des basses et lance une
+  vague à chaque temps, à intervalles réguliers, au lieu de chercher
+  chaque coup un par un (beaucoup étaient ratés, les vagues tombaient au
+  hasard). Il faut 2 à 3 secondes pour trouver le rythme d'un titre ;
+  sans pulsation nette (piano, voix seule), seul le halo respire.
+
 ## [2.4.1] - 2026-12-10
 
 ### Corrigé
