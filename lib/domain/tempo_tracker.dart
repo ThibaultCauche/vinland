@@ -21,7 +21,8 @@ class TempoTracker {
     this.window = 6.0,
     this.minPeriod = 0.30,
     this.maxPeriod = 1.0,
-    this.minConfidence = 0.30,
+    this.minConfidence = 0.2,
+    this.keepConfidence = 0.12,
     this.recomputeEvery = 0.25,
   }) {
     // Candidats regulierement espaces en log (≈ 1 % d'ecart) : la precision
@@ -46,6 +47,17 @@ class TempoTracker {
   /// voix seule, silence), pas de pulsation reconnue, pas de vague.
   final double minConfidence;
 
+  /// Une fois la pulsation reconnue, les vagues continuent tant que la
+  /// regularite reste au-dessus de ce seuil, plus bas : sur le telephone
+  /// elle oscillait entre 0,30 et 0,40 sur un morceau tres regulier, et un
+  /// seuil unique allumait et eteignait la grille sans arret (des series
+  /// de 4 a 6 vagues puis 2 a 3 s sans rien).
+  final double keepConfidence;
+  bool _locked = false;
+
+  /// Calculs recents ou le meilleur tempo etait le tempo suivi (0..8).
+  int _stable = 0;
+
   /// Le tempo est recalcule tous les [recomputeEvery] secondes.
   final double recomputeEvery;
 
@@ -65,8 +77,7 @@ class TempoTracker {
   double _nextBeat = double.infinity;
 
   /// Tempo reconnu en battements par minute, ou null.
-  double? get bpm =>
-      _period == null || _confidence < minConfidence ? null : 60 / _period!;
+  double? get bpm => _period == null || !_locked ? null : 60 / _period!;
 
   /// Regularite de la pulsation, 0..1.
   double get confidence => _confidence;
@@ -96,7 +107,14 @@ class TempoTracker {
       _recompute(time);
     }
     final period = _period;
-    if (period == null || _confidence < minConfidence) {
+    // Une pulsation est reconnue quand le meme tempo gagne plusieurs
+    // calculs de suite (dans un bruit, le meilleur tempo change a chaque
+    // fois) avec une regularite suffisante.
+    _locked = period != null &&
+        (_locked
+            ? _stable >= 1 && _confidence >= keepConfidence
+            : _stable >= 5 && _confidence >= minConfidence);
+    if (period == null || !_locked) {
       _nextBeat = double.infinity;
       return false;
     }
@@ -175,6 +193,11 @@ class TempoTracker {
 
     final current = _period;
     final bool snap;
+    if (current != null && (best - current).abs() / current < 0.04) {
+      _stable = math.min(_stable + 1, 8);
+    } else {
+      _stable = math.max(_stable - 2, 0);
+    }
     if (current == null || (best - current).abs() / current < 0.04) {
       // Meme tempo (ou premier) : on lisse.
       _period = current == null ? best : current * 0.8 + best * 0.2;
@@ -199,7 +222,10 @@ class TempoTracker {
       }
     }
     final (regularity, phase) = _comb(_period!, now);
-    _confidence = _confidence * 0.6 + regularity * 0.4;
+    // Premier tempo trouve : sa regularite compte tout de suite (la
+    // moyenne partait de 0 et retardait la premiere vague de plusieurs
+    // secondes).
+    _confidence = snap ? regularity : _confidence * 0.6 + regularity * 0.4;
     _setPhase(_period!, phase, now, snap: snap);
   }
 
@@ -258,6 +284,8 @@ class TempoTracker {
     _period = null;
     _phaseTime = 0;
     _confidence = 0;
+    _locked = false;
+    _stable = 0;
     _challenger = null;
     _challengerVotes = 0;
     _lastBeat = -double.infinity;

@@ -73,7 +73,7 @@ void main() {
     final beats = grid(128, 0, 10);
     final fired = run(TempoTracker(), duration: 10, bassAt: drums(beats));
     expect(fired, isNotEmpty);
-    expect(fired.first, lessThan(3.5));
+    expect(fired.first, lessThan(4.5));
   });
 
   test('trouve aussi un tempo lent (85 BPM) et un rapide (170 BPM)', () {
@@ -138,5 +138,23 @@ void main() {
     // Les contretemps (aussi forts que la grosse caisse ici) tirent un peu
     // la grille : reste sous ~60 ms, un ecart que l'oeil ne voit pas.
     expect(meanError(settled, beats), lessThan(0.06));
+  });
+
+  test('une pulsation moins nette ne coupe pas les vagues par moments', () {
+    // Batterie reguliere noyee dans une basse qui bouge beaucoup : la
+    // regularite oscille autour du seuil d'allumage (0,30-0,40 mesure sur
+    // le telephone), les vagues doivent rester continues.
+    final beats = grid(126, 0, 30);
+    final random = math.Random(5);
+    final kicks = drums(beats, noise: 0.25);
+    final fired = run(TempoTracker(),
+        duration: 30, bassAt: (t) => kicks(t) + random.nextDouble() * 0.05);
+    final settled = fired.where((t) => t > 6).toList();
+    var longestGap = 0.0;
+    for (var i = 1; i < settled.length; i++) {
+      longestGap = math.max(longestGap, settled[i] - settled[i - 1]);
+    }
+    expect(longestGap, lessThan(1.0));
+    expect(settled.length, greaterThan(45));
   });
 }

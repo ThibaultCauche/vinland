@@ -137,8 +137,11 @@ class _PulseWavesVisualizerState extends State<PulseWavesVisualizer>
         _lastLevels = levels;
         _tempo.addSample(seconds, levels.bass);
       }
-      if (_tempo.advance(seconds) && _beat.level > 0.08) {
-        _rings.spawn(0.4 + 0.6 * _beat.level.clamp(0.0, 1.0));
+      // Pas de seuil de niveau ici : a volume tres bas (1/16) le niveau
+      // tombait a 0 et coupait toutes les vagues alors que le tempo etait
+      // bien suivi. Le silence, lui, eteint deja le suivi du tempo.
+      if (_tempo.advance(seconds)) {
+        _rings.spawn(0.45 + 0.55 * _beat.level.clamp(0.0, 1.0));
       }
     } else {
       // Sans analyse du son : pas de fausses vagues a rythme fixe (elles
