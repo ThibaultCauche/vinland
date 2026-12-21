@@ -3,6 +3,7 @@ import '../domain/offline_playback.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../widgets/podcasts/podcast_views.dart';
 import 'package:provider/provider.dart';
 import '../domain/smart_playlists.dart';
 import '../providers/app_state.dart';
@@ -338,6 +339,29 @@ class _DesktopAppShellState extends State<DesktopAppShell> {
     ));
   }
 
+  /// Pages podcasts empilees comme les autres vues du PC.
+  late final PodcastNav _podcastNav = PodcastNav(
+    openShow: (show) => _push(Padding(
+      key: ValueKey('podcast-${show.feedUrl}'),
+      padding: const EdgeInsets.only(top: DesktopGlass.topInsetCompact),
+      child: PodcastShowView(
+        show: show,
+        nav: _podcastNav,
+        padding: const EdgeInsets.only(
+            right: 24, bottom: DesktopGlass.playerBarReserve),
+      ),
+    )),
+    openSearch: () => _push(Padding(
+      key: const ValueKey('podcast-search'),
+      padding: const EdgeInsets.only(top: DesktopGlass.topInsetCompact),
+      child: PodcastSearchView(
+        nav: _podcastNav,
+        padding: const EdgeInsets.only(
+            right: 24, bottom: DesktopGlass.playerBarReserve),
+      ),
+    )),
+  );
+
   void _openDiscography(String artistName) {
     _push(DesktopArtistDiscographyView(
       key: ValueKey('discography-$artistName'),
@@ -389,6 +413,10 @@ class _DesktopAppShellState extends State<DesktopAppShell> {
         return DesktopLibraryView(
           onOpenPlaylist: _openPlaylist,
           onOpenAlbum: _openAlbum,
+          onOpenArtist: _openArtist,
+          onOpenRelease: (r) =>
+              _openDiscoveredAlbum(album: r.toDiscoveredAlbum()),
+          podcastNav: _podcastNav,
         );
       case DesktopNavTab.friends:
         return DesktopFriendsView(onOpenFriend: _openFriendProfile);

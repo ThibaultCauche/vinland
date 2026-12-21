@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../config/discord_config.dart';
+import '../config/share_inbox_config.dart';
+import 'service_auth.dart';
 
 enum FeedbackType { bug, idea, other }
 
@@ -12,10 +13,14 @@ extension FeedbackTypeLabel on FeedbackType {
       };
 }
 
-/// Envoie un retour utilisateur dans le salon Discord dedie via un webhook :
-/// `thread_name` cree un nouveau fil pour chaque message (necessite que le
-/// webhook soit configure sur un salon de type Forum, voir discord_config.dart).
+/// Envoie un retour utilisateur dans le salon Discord dedie. Le webhook
+/// Discord ne quitte plus le NAS : avant, il etait compile dans l'app
+/// publique et n'importe qui pouvait poster dans le salon. share-inbox le
+/// relaie (POST /feedback, voir services/share-inbox/server.py), apres
+/// avoir verifie le compte Navidrome de l'envoyeur (voir ServiceAuth).
 class FeedbackService {
+  bool get isConfigured => kShareInboxBaseUrl.isNotEmpty;
+
   Future<bool> send({
     required FeedbackType type,
     required String title,
@@ -24,17 +29,24 @@ class FeedbackService {
     required String appVersion,
     required String platform,
   }) async {
-    if (kDiscordFeedbackWebhookUrl.isEmpty) return false;
+    if (!isConfigured) return false;
     try {
       final response = await http
           .post(
-            Uri.parse(kDiscordFeedbackWebhookUrl),
-            headers: {'Content-Type': 'application/json'},
+            Uri.parse('$kShareInboxBaseUrl/feedback'),
+            headers: {
+              'Content-Type': 'application/json',
+              ...ServiceAuth.headers(),
+            },
             body: jsonEncode({
-              'thread_name': '[${type.label}] $title',
-              'content': '**Par** : $username\n'
-                  '**Version** : $appVersion ($platform)\n\n'
-                  '$description',
+              'type': type.label,
+              'title': title,
+              'description': description,
+              // Seulement lu par le NAS pour les anciennes cles : sinon le
+              // nom vient du compte Navidrome verifie.
+              'username': username,
+              'appVersion': appVersion,
+              'platform': platform,
             }),
           )
           .timeout(const Duration(seconds: 10));

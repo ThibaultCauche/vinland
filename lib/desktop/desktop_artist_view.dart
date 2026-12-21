@@ -1,3 +1,5 @@
+import '../widgets/artist_follow_bar.dart';
+import '../models/discovered_artist.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
@@ -94,6 +96,7 @@ class _DesktopArtistViewState extends State<DesktopArtistView> {
                         artistImage: artistImage,
                         localTrackCount: allArtistTracks.length,
                         deezerAlbumCount: model.discoveredAlbums.length,
+                        discoveredArtist: model.discoveredArtist,
                         onPlay: allArtistTracks.isEmpty ? null : model.playAll,
                         onShuffle: allArtistTracks.isEmpty
                             ? null
@@ -319,9 +322,11 @@ class _Header extends StatelessWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onShuffle;
   final List<DesktopHeroMenuAction> moreActions;
+  final DiscoveredArtist? discoveredArtist;
 
   const _Header({
     required this.artistName,
+    this.discoveredArtist,
     required this.artistImage,
     required this.localTrackCount,
     required this.deezerAlbumCount,
@@ -393,6 +398,11 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: 12),
                       DesktopMoreMenuButton(actions: moreActions),
                     ],
+                    const SizedBox(width: 16),
+                    Flexible(
+                      child: ArtistFollowBar(
+                          artistName: artistName, artist: discoveredArtist),
+                    ),
                   ],
                 ),
               ],

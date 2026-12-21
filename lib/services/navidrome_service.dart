@@ -12,6 +12,7 @@ import 'cleartext_policy.dart';
 import 'secure_storage.dart';
 import 'subsonic_refs.dart';
 import '../config/credentials.dart';
+import 'service_auth.dart';
 
 /// Facade de session au-dessus de [SubsonicClient] : identifiants, jeton,
 /// URL de lecture/pochette, et conversion des reponses en modeles de l'app.
@@ -33,6 +34,8 @@ class NavidromeService {
       SubsonicRefs.rawStreamUrlBuilder =
           (id) => getStreamUrl(id, format: 'raw');
       SubsonicRefs.coverUrlBuilder = getCoverUrl;
+      // Les services maison du NAS s'authentifient avec la meme session.
+      ServiceAuth.paramsProvider = () => authParams;
     }
   }
 

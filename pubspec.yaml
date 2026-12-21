@@ -18,6 +18,9 @@ dependencies:
   media_kit: ^1.1.11
   media_kit_libs_windows_audio: ^1.0.9
   audio_service: ^0.18.19
+  # Session audio Android (baisse pendant le GPS, pause pendant un appel) :
+  # voir lib/services/audio_interruptions.dart. Deja tiree par just_audio.
+  audio_session: ^0.1.25
   path_provider: ^2.1.5
   path: ^1.9.1
   shared_preferences: ^2.3.2
@@ -25,6 +28,7 @@ dependencies:
   file_picker: ^8.0.5
   permission_handler: ^11.3.1
   http: ^1.2.0
+  xml: ^6.5.0
   metadata_god: ^0.5.2
   flutter_secure_storage: ^9.2.2
   intl: ^0.19.0

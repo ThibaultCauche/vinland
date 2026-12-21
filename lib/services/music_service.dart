@@ -22,6 +22,7 @@ import 'navidrome_service.dart';
 import 'offline/offline_covers.dart';
 import 'offline/offline_downloader.dart';
 import 'personal_sync_secret.dart';
+import 'profile_mirror.dart';
 import 'sharing_consent.dart';
 import '../domain/like_sync.dart';
 import '../data/cache/atomic_json_file.dart';
@@ -140,6 +141,8 @@ PlaylistSyncPlan planPlaylistSync(
     // Porteuse du secret de synchro perso (voir personal_sync_secret.dart) :
     // playlist technique et vide, jamais une vraie playlist de l'utilisateur.
     if (comment.startsWith(personalSyncTagPrefix)) continue;
+    // Partie du profil (artistes suivis, podcasts) : voir profile_mirror.
+    if (comment.startsWith(profileMirrorTagPrefix)) continue;
 
     final local = byServerId[serverId];
     if (local != null) {
@@ -1045,6 +1048,25 @@ class MusicService {
       _debouncedSave();
       _syncPlaylistToServer(playlist);
     }
+  }
+
+  /// Ajoute plusieurs titres d'un coup (album entier...) : une seule
+  /// sauvegarde et une seule synchro serveur, dans l'ordre donne, sans
+  /// doublon. Retourne le nombre de titres reellement ajoutes.
+  Future<int> addTracksToPlaylist(
+      String playlistId, Iterable<String> trackIds) async {
+    final playlist = _playlists.firstWhere((p) => p.id == playlistId);
+    var added = 0;
+    for (final id in trackIds) {
+      if (playlist.trackIds.contains(id)) continue;
+      playlist.trackIds.add(id);
+      added++;
+    }
+    if (added > 0) {
+      _debouncedSave();
+      _syncPlaylistToServer(playlist);
+    }
+    return added;
   }
 
   Future<void> removeFromPlaylist(String playlistId, String trackId) async {

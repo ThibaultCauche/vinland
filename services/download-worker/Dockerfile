@@ -1,9 +1,18 @@
-# Image generique des petits services Python maison : copie le dossier,
-# installe requirements.txt s'il existe, lance server.py. Si le service a
-# deja son propre Dockerfile sur le NAS, il remplace celui-ci.
 FROM python:3.12-slim
+
+# spotDL a besoin de ffmpeg pour convertir/tagger l'audio recupere.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-COPY . .
-RUN if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY server.py deletion.py lidarr.py beets_tagger.py navidrome_auth.py ./
+
+ENV MUSIC_DIR=/music
+# Sans ca, les print() de server.py restent bufferises et n'apparaissent
+# jamais dans `docker logs` tant que le process tourne (seulement a l'arret).
 ENV PYTHONUNBUFFERED=1
+EXPOSE 8090
 CMD ["python", "server.py"]

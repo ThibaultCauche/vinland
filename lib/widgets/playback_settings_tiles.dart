@@ -63,7 +63,7 @@ class PlaybackSettingsTiles extends StatelessWidget {
             title:
                 Text('Volume égalisé', style: TextStyle(color: Colors.white)),
             subtitle: Text(
-                'Baisse les titres trop forts (tags ReplayGain du serveur)',
+                'Baisse les titres trop forts pour garder le même volume',
                 style: TextStyle(color: Colors.white54)),
           ),
           Padding(
