@@ -294,3 +294,11 @@ bool isEpisodeFinished(Duration position, Duration? total) =>
     total != null &&
     total > Duration.zero &&
     position >= total - const Duration(seconds: 60);
+
+/// Vrai si [text] est une adresse de flux (http/https) plutôt qu'un nom.
+bool isFeedAddress(String text) {
+  final uri = Uri.tryParse(text.trim());
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.isNotEmpty;
+}

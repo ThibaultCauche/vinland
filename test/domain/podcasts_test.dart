@@ -89,4 +89,12 @@ void main() {
     expect(shows.single.title, 'La dernière');
     expect(shows.single.feedUrl, 'https://feeds.example/derniere');
   });
+
+  test('isFeedAddress distingue une adresse RSS d\'un nom', () {
+    expect(isFeedAddress('https://example.com/feed.xml'), isTrue);
+    expect(isFeedAddress(' http://radio.fr/rss '), isTrue);
+    expect(isFeedAddress('La dernière'), isFalse);
+    expect(isFeedAddress('Le Tunnel'), isFalse);
+    expect(isFeedAddress('https://'), isFalse);
+  });
 }

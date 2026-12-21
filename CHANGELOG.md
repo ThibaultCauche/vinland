@@ -20,13 +20,14 @@ commit.
   le NAS. Les abonnements suivent le compte : les mêmes sur le PC,
   le téléphone et tout nouvel appareil.
 - Podcasts : nouvelle section « Podcasts » dans la bibliothèque
-  (téléphone et PC). Recherche dans l'annuaire des podcasts (« Le
-  Tunnel », « La dernière » de Radio Nova...), abonnement, derniers
+  (téléphone et PC). Recherche dans l'annuaire des podcasts (« La
+  dernière » de Radio Nova...) ou ajout par l'adresse du flux RSS pour un
+  podcast absent de l'annuaire, abonnement, derniers
   épisodes, écoute en direct ou téléchargement sur l'appareil pour une
   écoute sans réseau, reprise là où on s'était arrêté, téléchargement
   automatique des nouveaux épisodes en option. Abonnements, positions
   d'écoute et épisodes écoutés suivent le compte, d'un appareil à
-  l'autre.
+  l'autre. Le mini-lecteur reste visible sur les pages podcasts.
 - Bibliothèque : nouvelle section « Artistes » (téléphone et PC) avec les
   nouvelles sorties, les artistes suivis et tous les artistes du NAS.
 

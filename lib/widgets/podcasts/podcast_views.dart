@@ -7,6 +7,7 @@ import '../../controllers/podcast_controller.dart';
 import '../../domain/podcasts.dart';
 import '../../services/podcast_service.dart';
 import '../cover_image.dart';
+import '../mini_player.dart';
 import 'episode_tile.dart';
 
 /// Navigation entre les pages podcasts : sur téléphone une nouvelle page,
@@ -29,6 +30,14 @@ class PodcastNav {
               title: Text(title),
             ),
             body: body(),
+            // Sans lui, rien n'indiquait qu'un épisode était en lecture
+            // sur ces pages, ouvertes par-dessus la barre du bas.
+            bottomNavigationBar: const SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: MiniPlayer(),
+              ),
+            ),
           ),
         ));
     nav = PodcastNav(
@@ -81,8 +90,9 @@ class PodcastsHomeView extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(8, 40, 8, 0),
               child: Text(
                 'Aucun podcast pour le moment.\nCherche par exemple '
-                '« Le Tunnel » ou « La dernière » de Radio Nova, puis '
-                'abonne-toi : les nouveaux épisodes apparaîtront ici.',
+                '« La dernière » de Radio Nova (ou colle l\'adresse RSS '
+                "d'un podcast), puis abonne-toi : les nouveaux épisodes "
+                'apparaîtront ici.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white54, height: 1.5),
               ),
@@ -289,12 +299,15 @@ class PodcastSearchView extends StatefulWidget {
   final PodcastNav nav;
   final EdgeInsets padding;
   final Future<List<PodcastShow>> Function(String term)? search;
+  final Future<(PodcastShow, List<PodcastEpisode>)> Function(String url)?
+      fetchFeed;
 
   const PodcastSearchView(
       {super.key,
       required this.nav,
       this.padding = EdgeInsets.zero,
-      this.search});
+      this.search,
+      this.fetchFeed});
 
   @override
   State<PodcastSearchView> createState() => _PodcastSearchViewState();
@@ -320,12 +333,24 @@ class _PodcastSearchViewState extends State<PodcastSearchView> {
       _error = null;
     });
     try {
-      final results =
-          await (widget.search ?? PodcastService().search).call(term);
+      // Un podcast absent de l'annuaire (certaines émissions de radio)
+      // s'ajoute en collant directement l'adresse de son flux RSS.
+      final List<PodcastShow> results;
+      if (isFeedAddress(term)) {
+        final (show, _) =
+            await (widget.fetchFeed ?? PodcastService().fetchFeed).call(term);
+        results = [show];
+      } else {
+        results = await (widget.search ?? PodcastService().search).call(term);
+      }
       if (!mounted) return;
       setState(() => _results = results);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Recherche impossible.');
+      if (mounted) {
+        setState(() => _error = isFeedAddress(term)
+            ? 'Flux RSS illisible à cette adresse.'
+            : 'Recherche impossible.');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -347,7 +372,7 @@ class _PodcastSearchViewState extends State<PodcastSearchView> {
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _run(),
             decoration: InputDecoration(
-              hintText: 'Le Tunnel, La dernière, Nova…',
+              hintText: 'Nom du podcast ou adresse RSS',
               hintStyle: const TextStyle(color: Colors.white38),
               prefixIcon: const Icon(Icons.search, color: Colors.white38),
               filled: true,
