@@ -41,6 +41,12 @@ commit.
   beaucoup plus fort que les autres est baissé au niveau du reste. Il
   s'appuie sur les tags de volume que le NAS écrit maintenant à chaque
   téléchargement. « Non » reste disponible dans Paramètres > Lecture.
+- Visuel du lecteur (Android) : les vagues suivent maintenant le tempo du
+  morceau. L'app mesure en continu la pulsation des basses et lance une
+  vague à chaque temps, à intervalles réguliers, au lieu de chercher
+  chaque coup un par un (beaucoup étaient ratés, les vagues tombaient au
+  hasard). Il faut 2 à 3 secondes pour trouver le rythme d'un titre ;
+  sans pulsation nette (piano, voix seule), seul le halo respire.
 
 ### Corrigé
 - Un titre tout juste téléchargé apparaît tout de suite dans son album :
