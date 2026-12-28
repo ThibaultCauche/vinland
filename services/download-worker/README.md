@@ -183,3 +183,20 @@ serveur).
   conteneur perd l'historique des telechargements en cours/recents.
   Acceptable a l'echelle d'un usage familial, mais a revoir (fichier JSON ou
   SQLite) si ca devient genant.
+
+## Volume égalisé (ReplayGain)
+
+Après chaque téléchargement ou import, `loudness.py` mesure le volume perçu
+du titre (EBU R128, ffmpeg) et l'écrit dans ses tags ReplayGain. L'app s'en
+sert pour baisser les titres trop forts (Paramètres > Lecture > Volume
+égalisé).
+
+Pour la bibliothèque déjà en place (une fois, puis après un import à la
+main) — dans le shell du NAS :
+
+```sh
+docker exec vinland-download-worker python loudness.py /music
+```
+
+Les titres déjà tagués sont sautés (`--force` pour tout remesurer). Compter
+quelques secondes par titre ; Navidrome relit les tags au scan suivant.

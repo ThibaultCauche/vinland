@@ -11,6 +11,9 @@ directement sur le reseau (ports lies a `127.0.0.1`).
 | `share-inbox/` | Python | Partages cibles d'un ami a un autre | `lib/services/share_inbox_service.dart` |
 | `download-worker/` | Python | Telechargement des morceaux absents (Lidarr, spotdl, beets) et imports de fichiers locaux | `lib/services/download_worker_service.dart` |
 
+`nas-updater/` n'est pas un service : c'est l'outil qui met les autres a jour
+tout seul depuis GitHub (installation dans son README).
+
 Navidrome lui-meme reste gere a part ; un bloc commente dans
 `docker-compose.yml` permet de le reprendre ici plus tard.
 

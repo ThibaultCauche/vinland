@@ -120,6 +120,7 @@ from pathlib import Path
 import beets_tagger
 import deletion
 import lidarr
+import loudness
 import navidrome_auth
 
 try:
@@ -178,6 +179,14 @@ def _retag_quietly(job_id_for_stage: str | None, files: list[str]) -> None:
             print(f"BEETS: {result.get('summary')}", file=sys.stderr)
     except Exception as exc:  # noqa: BLE001
         print(f"BEETS error (ignore, non bloquant): {exc}", file=sys.stderr)
+    # Volume egalise : mesure le volume du titre et l'ecrit en tags
+    # ReplayGain, avant le scan Navidrome (voir loudness.py).
+    try:
+        counts = loudness.tag_files(files)
+        if counts.get("failed"):
+            print(f"LOUDNESS: {counts}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(f"LOUDNESS error (ignore, non bloquant): {exc}", file=sys.stderr)
 
 
 def _music_dir() -> Path:

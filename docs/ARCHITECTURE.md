@@ -165,7 +165,9 @@ sequenceDiagram
 
 - `.github/workflows/ci.yml` : à chaque PR, formatage, `flutter analyze
   --fatal-infos`, tests de l'app et du relais.
-- `.github/workflows/release.yml` : sur un tag `vX.Y.Z`, rejoue la CI puis
-  construit l'APK Android et le zip Windows (runner `windows-2022`, voir
+- `.github/workflows/release.yml` : sur un tag `vX.Y.Z` ou
+  par le bouton « Run workflow », rejoue la CI puis construit l'APK Android et le zip Windows (runner `windows-2022`, voir
   [ADR 0002](adr/0002-runner-windows-2022.md)) et publie la release.
+- `services/nas-updater/` : le NAS installe lui-même les services de `main`
+  dont la CI est verte.
 - La procédure complète est dans `CLAUDE.md`.

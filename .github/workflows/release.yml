@@ -1,7 +1,11 @@
-name: Release
+name: Publier une version
 
-# Se declenche a chaque tag pousse au format vX.Y.Z (ex: git tag v1.1.0 &&
-# git push --tags). Build Windows + Android, puis publie une Release GitHub
+# Deux facons de publier :
+# - bouton « Run workflow » (onglet Actions de GitHub, utilisable depuis un
+#   telephone) : publie la version ecrite dans pubspec.yaml sur main ; le tag
+#   vX.Y.Z est cree par GitHub a la toute fin, avec la Release ;
+# - tag pousse au format vX.Y.Z (ex: git tag v1.1.0 && git push --tags).
+# Build Windows + Android, puis publie une Release GitHub
 # avec les deux fichiers attaches. C'est ce que UpdateCheckService (dans
 # l'app) interroge pour proposer la mise a jour : il cherche un asset dont le
 # nom contient "windows" et finit par ".zip" pour l'auto-update Windows.
@@ -9,6 +13,13 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+
+# Deux appuis sur le bouton ne doivent pas publier deux fois en parallele : le
+# second attend, puis s'arrete car la version existe deja.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 # contents: write pour publier la Release ; le job ci (workflow_call) ne
 # fait que lire, ci.yml restreint lui-meme ses permissions.
@@ -19,13 +30,49 @@ env:
   FLUTTER_VERSION: '3.47.2'
 
 jobs:
+  # Determine le tag a publier et refuse tout de suite un appui sur le bouton
+  # qui ne peut pas aboutir (autre branche que main, version deja publiee).
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - id: tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Choisir la branche main avant d'appuyer sur « Run workflow »."
+            exit 1
+          fi
+          version=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+ *$/\1/p' pubspec.yaml)
+          if [ -z "$version" ]; then
+            echo "::error::Version illisible dans pubspec.yaml (attendu : X.Y.Z+N)."
+            exit 1
+          fi
+          tag="v$version"
+          # ls-remote plutot que l'API : une panne reseau fait echouer l'etape
+          # au lieu de passer pour « tag absent ».
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+          if [ -n "$existing" ]; then
+            echo "::error::$tag est deja publiee. Il faut d'abord fusionner une PR qui change la version dans pubspec.yaml."
+            exit 1
+          fi
+          echo "Version a publier : $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   # Rejoue toute la CI (format, analyse, tests app + relais) sur le commit
   # tague : si elle est rouge, aucun build ne part et rien n'est publie.
   ci:
+    needs: version
     uses: ./.github/workflows/ci.yml
 
   build-windows:
-    needs: ci
+    needs: [version, ci]
     # windows-2022 (pas windows-latest) : l'image la plus recente utilise un
     # "Dev Drive" (D:, ReFS) pour le checkout et une toolchain VS plus
     # agressive, qui declenchent respectivement le bug CMake "Cannot extract
@@ -114,7 +161,7 @@ jobs:
       # la racine du zip et refuse la mise a jour sinon.
       - name: Zip Windows build
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ needs.version.outputs.tag }}"
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "vinland-windows-$tag.zip"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -123,7 +170,7 @@ jobs:
           path: vinland-windows-*.zip
 
   build-android:
-    needs: ci
+    needs: [version, ci]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -192,7 +239,7 @@ jobs:
 
       - name: Rename APK
         run: |
-          tag="${{ github.ref_name }}"
+          tag="${{ needs.version.outputs.tag }}"
           cp build/app/outputs/flutter-apk/app-release.apk "vinland-android-$tag.apk"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -201,7 +248,7 @@ jobs:
           path: vinland-android-*.apk
 
   publish-release:
-    needs: [build-windows, build-android]
+    needs: [version, build-windows, build-android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -232,7 +279,7 @@ jobs:
           cat SHA256SUMS
           key="$RUNNER_TEMP/minisign.key"
           (umask 077; printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
-          minisign -S -s "$key" -m SHA256SUMS -t "vinland ${{ github.ref_name }}"
+          minisign -S -s "$key" -m SHA256SUMS -t "vinland ${{ needs.version.outputs.tag }}"
           rm -f "$key"
 
       # Reverifie la signature avec la cle publique EMBARQUEE dans l'app du
@@ -256,6 +303,10 @@ jobs:
 
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          # Publication par le bouton : le tag n'existe pas encore, il est cree
+          # ici sur le commit qui vient d'etre teste et builde.
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             vinland-windows-*.zip

@@ -33,11 +33,14 @@
 1. Bump `version:` dans `pubspec.yaml` (ex: `1.1.5+7` -> `1.1.6+8` -- le nombre
    avant `+` doit suivre semver, celui apres `+` s'incremente toujours de 1).
 2. Commit les changements en cours (features, fixes...) avec ce bump de version.
-3. `git push origin main`
-4. `git tag vX.Y.Z && git push origin vX.Y.Z` (le tag doit correspondre a la
-   partie avant `+` de `version:`, prefixee de `v`).
-5. Le workflow `.github/workflows/release.yml` se declenche automatiquement sur
-   ce tag : il build Windows + Android et publie une Release GitHub avec
+3. Faire arriver le tout sur `main` par une PR.
+4. Publier, au choix :
+   - **bouton** (telephone ou navigateur) : onglet Actions > « Publier une
+     version » > « Run workflow », branche `main`. Le tag est cree tout seul a
+     la fin ; refuse si la version de `pubspec.yaml` est deja publiee ;
+   - **tag** : `git tag vX.Y.Z && git push origin vX.Y.Z` (le tag doit
+     correspondre a la partie avant `+` de `version:`, prefixee de `v`).
+5. Le workflow `.github/workflows/release.yml` rejoue la CI, build Windows + Android et publie une Release GitHub avec
    `vinland-windows-vX.Y.Z.zip`, `vinland-android-vX.Y.Z.apk`, `SHA256SUMS`
    et `SHA256SUMS.minisig` en ~5-8 min.
 6. Verifier : `gh run list -R ThibaultCauche/vinland -L 1` puis
