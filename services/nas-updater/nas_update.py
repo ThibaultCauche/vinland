@@ -103,8 +103,8 @@ class Source:
         self.commit = ""
 
     def refresh(self):
-        if not self.path.exists():
-            run("git", "init", "--quiet", "--bare", str(self.path))
+        # Sans effet si le depot existe, le repare s'il est incomplet.
+        run("git", "init", "--quiet", "--bare", str(self.path))
         self._git("fetch", "--quiet", "--depth=1", self.url, "refs/heads/main")
         self.commit = self._git("rev-parse", "FETCH_HEAD").strip()
 
@@ -266,6 +266,9 @@ def wait_healthy(deployment: Deployment) -> bool:
     return False
 
 
+# Les dossiers partages de TrueNAS refusent chmod, meme a root : les copies se
+# font avec copyfile (contenu seul), jamais copy ou copy2.
+
 # --- Mise a jour ----------------------------------------------------------
 
 
@@ -305,7 +308,7 @@ def restore(deployment: Deployment, pending: dict):
     for name in pending["files"]:
         saved, target = backup / name, deployment.source_dir / name
         if saved.is_file():
-            shutil.copy2(saved, target)
+            shutil.copyfile(saved, target)
         else:
             target.unlink(missing_ok=True)
     # Reutiliser l'ancienne image plutot que reconstruire : une reconstruction
@@ -324,7 +327,7 @@ def install(deployment, files, changed, tree, state, backups: Path):
         current = deployment.source_dir / file
         if current.is_file():
             (backup / file).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(current, backup / file)
+            shutil.copyfile(current, backup / file)
     # Docker peut effacer l'ancienne image des que la nouvelle prend son nom :
     # un second nom la garde jusqu'a la mise a jour suivante.
     rescue_image = f"vinland-secours/{name}:precedente"
@@ -422,7 +425,15 @@ def main(argv=None) -> int:
         "--dir",
         type=Path,
         default=Path(__file__).resolve().parent / "donnees",
-        help="etat, sauvegardes et copie du depot",
+        help="etat et sauvegardes",
+    )
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        # git a besoin de chmod, refuse dans les dossiers partages. /run est en
+        # memoire et reserve a root ; perdu au redemarrage, retelecharge apres.
+        default=Path("/run/vinland-maj"),
+        help="copie du depot GitHub",
     )
     parser.add_argument("--repo-url", default=f"https://github.com/{REPO}.git")
     options = parser.parse_args(argv)
@@ -436,7 +447,8 @@ def main(argv=None) -> int:
 
         failures = 0
         try:
-            source = Source(options.dir / "depot.git", options.repo_url)
+            options.cache.mkdir(parents=True, exist_ok=True)
+            source = Source(options.cache / "depot.git", options.repo_url)
             source.refresh()
             containers = list_containers()
             state = State(options.dir / "etat.json")

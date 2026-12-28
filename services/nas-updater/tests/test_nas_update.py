@@ -171,6 +171,19 @@ def test_retour_en_arriere_sans_nouvel_essai(nas, cause):
     assert nas.deployment.calls == calls
 
 
+def test_retour_en_arriere_quand_chmod_est_refuse(nas, monkeypatch):
+    """Dossiers partages de TrueNAS : chmod y est interdit, meme a root."""
+
+    def refuse(*_, **__):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr("os.chmod", refuse)
+    nas.deployment.broken_content = "v2\n"
+    with pytest.raises(UpdateError, match="ancienne version remise"):
+        nas.process()
+    assert nas.read("server.py") == "v1\n"
+
+
 def test_reprend_apres_une_coupure(nas, tmp_path):
     """NAS eteint au milieu : fichiers copies mais image jamais construite."""
 

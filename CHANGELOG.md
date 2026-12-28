@@ -19,6 +19,8 @@ commit.
 ### Corrigé
 - NAS : la mesure du volume à chaque téléchargement, déjà installée sur le
   NAS, manquait dans le code de `main`.
+- NAS : l'outil de mise à jour automatique marche aussi dans un dossier
+  partagé TrueNAS, où changer les droits des fichiers est interdit.
 
 ## [2.5.0] - 2026-12-21
 
