@@ -18,6 +18,9 @@ touches.
 
   python3 nas_update.py            # montre l'etat, ne change rien
   python3 nas_update.py --apply    # met a jour ce qui doit l'etre
+  python3 nas_update.py --adopter jam-relay
+      # une seule fois, pour un conteneur lance avec « docker run » : le
+      # relance avec docker compose et les memes reglages
 
 Aucune dependance : le Python de TrueNAS suffit. N'affiche rien avec --apply
 quand il n'y a rien a faire, pour que cron n'envoie un message que si quelque
@@ -103,8 +106,8 @@ class Source:
         self.commit = ""
 
     def refresh(self):
-        if not self.path.exists():
-            run("git", "init", "--quiet", "--bare", str(self.path))
+        # Sans effet si le depot existe, le repare s'il est incomplet.
+        run("git", "init", "--quiet", "--bare", str(self.path))
         self._git("fetch", "--quiet", "--depth=1", self.url, "refs/heads/main")
         self.commit = self._git("rev-parse", "FETCH_HEAD").strip()
 
@@ -200,9 +203,7 @@ def inspect(container: str) -> dict:
     return json.loads(run("docker", "inspect", "--type=container", container))[0]
 
 
-def find_deployment(service: Service, containers: list[dict]) -> Deployment:
-    """Retrouve le conteneur du service et son dossier compose."""
-
+def find_container(service: Service, containers: list[dict]) -> dict:
     def matches(info: dict) -> bool:
         labels = info["Config"]["Labels"] or {}
         candidates = (
@@ -216,7 +217,12 @@ def find_deployment(service: Service, containers: list[dict]) -> Deployment:
     if len(found) != 1:
         names = ", ".join(c["Name"].lstrip("/") for c in found) or "aucun"
         raise UpdateError(f"un seul conteneur attendu, trouve : {names}")
-    info = found[0]
+    return found[0]
+
+
+def find_deployment(service: Service, containers: list[dict]) -> Deployment:
+    """Retrouve le conteneur du service et son dossier compose."""
+    info = find_container(service, containers)
     name = info["Name"].lstrip("/")
     labels = info["Config"]["Labels"] or {}
     prefix = "com.docker.compose."
@@ -226,7 +232,10 @@ def find_deployment(service: Service, containers: list[dict]) -> Deployment:
         configs = labels[prefix + "project.config_files"].split(",")
         compose_service = labels[prefix + "service"]
     except KeyError:
-        raise UpdateError(f"{name} n'a pas ete lance avec docker compose") from None
+        raise UpdateError(
+            f"{name} n'a pas ete lance avec docker compose "
+            f"(voir --adopter {service.name})"
+        ) from None
 
     if info["Config"]["Image"].startswith("sha256:"):
         # Sans nom d'image, impossible de remettre l'ancienne en cas d'echec.
@@ -265,6 +274,9 @@ def wait_healthy(deployment: Deployment) -> bool:
         time.sleep(2)
     return False
 
+
+# Les dossiers partages de TrueNAS refusent chmod, meme a root : les copies se
+# font avec copyfile (contenu seul), jamais copy ou copy2.
 
 # --- Mise a jour ----------------------------------------------------------
 
@@ -305,7 +317,7 @@ def restore(deployment: Deployment, pending: dict):
     for name in pending["files"]:
         saved, target = backup / name, deployment.source_dir / name
         if saved.is_file():
-            shutil.copy2(saved, target)
+            shutil.copyfile(saved, target)
         else:
             target.unlink(missing_ok=True)
     # Reutiliser l'ancienne image plutot que reconstruire : une reconstruction
@@ -324,7 +336,7 @@ def install(deployment, files, changed, tree, state, backups: Path):
         current = deployment.source_dir / file
         if current.is_file():
             (backup / file).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(current, backup / file)
+            shutil.copyfile(current, backup / file)
     # Docker peut effacer l'ancienne image des que la nouvelle prend son nom :
     # un second nom la garde jusqu'a la mise a jour suivante.
     rescue_image = f"vinland-secours/{name}:precedente"
@@ -373,6 +385,108 @@ def roll_back(deployment: Deployment, state: State):
     state.save()
 
 
+# --- Passage de « docker run » a docker compose ----------------------------
+
+
+def compose_from_container(name: str, info: dict, image: dict) -> dict:
+    """Configuration compose equivalente a un conteneur lance a la main.
+
+    Refuse tout reglage qu'elle ne sait pas reprendre, plutot que de le perdre.
+    """
+    config, host = info["Config"], info["HostConfig"]
+    unsupported = [
+        label
+        for label, present in (
+            ("volumes", info["Mounts"]),
+            ("reseau", host["NetworkMode"] not in ("default", "bridge")),
+            ("commande", config["Cmd"] != image["Config"].get("Cmd")),
+            ("entree", config["Entrypoint"] != image["Config"].get("Entrypoint")),
+        )
+        if present
+    ]
+    if unsupported:
+        raise UpdateError(f"reglages non pris en charge : {', '.join(unsupported)}")
+
+    inherited = set(image["Config"].get("Env") or [])
+    environment = {}
+    for line in config["Env"] or []:
+        if line not in inherited:
+            key, _, value = line.partition("=")
+            environment[key] = value.replace("$", "$$")  # « $ » est special
+    ports = [
+        f"{binding['HostIp'] + ':' if binding['HostIp'] else ''}"
+        f"{binding['HostPort']}:{container_port}"
+        for container_port, bindings in (host["PortBindings"] or {}).items()
+        for binding in bindings
+    ]
+    restart = host["RestartPolicy"]["Name"]
+    return {
+        "services": {
+            name: {
+                "build": ".",
+                "container_name": info["Name"].lstrip("/"),
+                "restart": restart if restart not in ("", "no") else "unless-stopped",
+                "environment": environment,
+                "ports": ports,
+                "extra_hosts": host["ExtraHosts"] or [],
+            }
+        }
+    }
+
+
+def adopt(service: Service, source: Source, containers: list[dict], base: Path) -> str:
+    """Relance un conteneur « docker run » avec docker compose.
+
+    L'ancien conteneur est garde, arrete, et relance en cas de probleme.
+    """
+    info = find_container(service, containers)
+    if "com.docker.compose.project" in (info["Config"]["Labels"] or {}):
+        return "deja gere par docker compose, rien a faire"
+    container = info["Name"].lstrip("/")
+    directory = base / service.name
+    compose_file = directory / "docker-compose.yml"
+    if compose_file.exists():
+        raise UpdateError(f"{compose_file} existe deja, rien n'est change")
+    image = json.loads(run("docker", "image", "inspect", info["Image"]))[0]
+    config = compose_from_container(service.name, info, image)
+    compose = ["docker", "compose", "-p", f"vinland-{service.name}"]
+    compose += ["--project-directory", str(directory), "-f", str(compose_file)]
+    deployment = Deployment(service, container, directory, compose, service.name, "")
+    if not deployment.answers():
+        raise UpdateError(f"{service.health_url} ne repond pas, rien n'est change")
+
+    old = f"vinland-ancien-{service.name.replace('-', '')}"
+    if any(c["Name"] == f"/{old}" for c in containers):
+        raise UpdateError(f"le conteneur {old} existe deja, rien n'est change")
+    renamed = False
+    try:
+        for file, content in source.files(service.name).items():
+            target = directory / file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        # Du JSON est du YAML valide, sans piege de guillemets.
+        compose_file.write_text(json.dumps(config, indent=2) + "\n")
+        deployment.compose_run("build")
+        run("docker", "stop", container)
+        run("docker", "rename", container, old)
+        renamed = True
+        deployment.compose_run("up", "-d")
+        if not wait_healthy(deployment):
+            raise UpdateError("le service ne repond pas avec docker compose")
+    except (UpdateError, OSError) as error:
+        if renamed:
+            # Meme nom et meme port : le nouveau doit partir avant l'ancien.
+            subprocess.run([*compose, "down"], capture_output=True, check=False)
+            run("docker", "rename", old, container)
+        run("docker", "start", container)
+        compose_file.unlink(missing_ok=True)
+        raise UpdateError(f"{error}\n  -> ancien conteneur relance") from error
+    return (
+        f"relance avec docker compose dans {directory}, repond "
+        f"(ancien conteneur garde, arrete : {old})"
+    )
+
+
 def process(service, source, containers, state, backups, apply, now) -> str:
     """Traite un service ; renvoie la phrase qui decrit le resultat."""
     deployment = find_deployment(service, containers)
@@ -419,10 +533,23 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Met a jour les services Vinland")
     parser.add_argument("--apply", action="store_true", help="installer vraiment")
     parser.add_argument(
+        "--adopter",
+        choices=[service.name for service in SERVICES],
+        help="passer un conteneur « docker run » a docker compose",
+    )
+    parser.add_argument(
         "--dir",
         type=Path,
         default=Path(__file__).resolve().parent / "donnees",
-        help="etat, sauvegardes et copie du depot",
+        help="etat et sauvegardes",
+    )
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        # git a besoin de chmod, refuse dans les dossiers partages. /run est en
+        # memoire et reserve a root ; perdu au redemarrage, retelecharge apres.
+        default=Path("/run/vinland-maj"),
+        help="copie du depot GitHub",
     )
     parser.add_argument("--repo-url", default=f"https://github.com/{REPO}.git")
     options = parser.parse_args(argv)
@@ -436,13 +563,24 @@ def main(argv=None) -> int:
 
         failures = 0
         try:
-            source = Source(options.dir / "depot.git", options.repo_url)
+            options.cache.mkdir(parents=True, exist_ok=True)
+            source = Source(options.cache / "depot.git", options.repo_url)
             source.refresh()
             containers = list_containers()
             state = State(options.dir / "etat.json")
         except (UpdateError, OSError, ValueError) as error:
             print(f"Vinland : {error}")
             return 1
+        if options.adopter:
+            service = next(s for s in SERVICES if s.name == options.adopter)
+            try:
+                base = Path(__file__).resolve().parent
+                message = adopt(service, source, containers, base)
+            except (UpdateError, OSError) as error:
+                print(f"{service.name} : ECHEC, {error}")
+                return 1
+            print(f"{service.name} : {message}")
+            return 0
         for service in SERVICES:
             try:
                 message = process(

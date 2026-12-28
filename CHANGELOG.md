@@ -19,6 +19,10 @@ commit.
 ### Corrigé
 - NAS : la mesure du volume à chaque téléchargement, déjà installée sur le
   NAS, manquait dans le code de `main`.
+- NAS : l'outil de mise à jour automatique marche aussi dans un dossier
+  partagé TrueNAS, où changer les droits des fichiers est interdit.
+- NAS : `nas_update.py --adopter jam-relay` reprend le relais des soirées,
+  lancé avec `docker run`, pour qu'il se mette à jour comme les autres.
 
 ## [2.5.0] - 2026-12-21
 

@@ -171,6 +171,19 @@ def test_retour_en_arriere_sans_nouvel_essai(nas, cause):
     assert nas.deployment.calls == calls
 
 
+def test_retour_en_arriere_quand_chmod_est_refuse(nas, monkeypatch):
+    """Dossiers partages de TrueNAS : chmod y est interdit, meme a root."""
+
+    def refuse(*_, **__):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr("os.chmod", refuse)
+    nas.deployment.broken_content = "v2\n"
+    with pytest.raises(UpdateError, match="ancienne version remise"):
+        nas.process()
+    assert nas.read("server.py") == "v1\n"
+
+
 def test_reprend_apres_une_coupure(nas, tmp_path):
     """NAS eteint au milieu : fichiers copies mais image jamais construite."""
 
@@ -228,3 +241,46 @@ def test_trouve_le_dossier_dans_un_compose_commun(tmp_path):
     info = container("vinland-download-worker-1", tmp_path, service="download-worker")
     found = nas_update.find_deployment(WORKER, [info])
     assert found.source_dir == tmp_path / "download-worker"
+
+
+def run_container(**host):
+    """Le relais tel que « docker run » l'a lance sur le NAS."""
+    return {
+        "Name": "/vinland-jam-relay",
+        "Mounts": host.pop("Mounts", []),
+        "Config": {
+            "Env": ["PATH=/bin", "NAVIDROME_PASSWORD=a$b: 'c\""],
+            "Cmd": None,
+            "Entrypoint": ["/app/server"],
+        },
+        "HostConfig": {
+            "NetworkMode": "bridge",
+            "PortBindings": {"8765/tcp": [{"HostIp": "", "HostPort": "8765"}]},
+            "RestartPolicy": {"Name": "always"},
+            "ExtraHosts": ["host.docker.internal:host-gateway"],
+            **host,
+        },
+    }
+
+
+IMAGE = {"Config": {"Env": ["PATH=/bin"], "Entrypoint": ["/app/server"]}}
+
+
+def test_reprend_les_reglages_de_docker_run():
+    config = nas_update.compose_from_container("jam-relay", run_container(), IMAGE)
+    assert config["services"]["jam-relay"] == {
+        "build": ".",
+        "container_name": "vinland-jam-relay",
+        "restart": "always",
+        "environment": {"NAVIDROME_PASSWORD": "a$$b: 'c\""},
+        "ports": ["8765:8765/tcp"],
+        "extra_hosts": ["host.docker.internal:host-gateway"],
+    }
+
+
+@pytest.mark.parametrize(
+    "setting", [{"Mounts": [{"Source": "/x"}]}, {"NetworkMode": "host"}]
+)
+def test_refuse_de_perdre_un_reglage(setting):
+    with pytest.raises(UpdateError, match="non pris en charge"):
+        nas_update.compose_from_container("jam-relay", run_container(**setting), IMAGE)
