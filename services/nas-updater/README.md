@@ -42,6 +42,16 @@ un dossier du NAS qui survit aux mises à jour de TrueNAS.
    Chaque ligne doit dire `a jour, repond`, `pret a installer` ou `attend
    entre 5 h et 8 h`. S'il y a `ECHEC` ou `NE REPOND PAS`, s'arrêter là.
 
+   Si `jam-relay` répond « n'a pas été lancé avec docker compose », lancer une
+   seule fois (coupe le relais quelques secondes, à éviter pendant une soirée) :
+
+   ```bash
+   sudo python3 nas_update.py --adopter jam-relay
+   ```
+
+   Le relais repart avec les mêmes réglages, dans `vinland-maj/jam-relay/`.
+   S'il ne répond pas, l'ancien conteneur est relancé.
+
 2. **System > Advanced Settings > Cron Jobs > Add** :
 
    | Champ | Valeur |
