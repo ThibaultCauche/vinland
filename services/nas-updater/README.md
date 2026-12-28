@@ -26,13 +26,14 @@ Un fichier de service modifié à la main sur le NAS est remplacé par celui de
 
 ## Installer (une seule fois)
 
-Dans l'interface web de TrueNAS, pas dans PowerShell.
+Dans l'interface web de TrueNAS, pas dans PowerShell. Remplacer `/mnt/POOL` par
+un dossier du NAS qui survit aux mises à jour de TrueNAS.
 
 1. **System > Shell**, coller :
 
    ```bash
-   mkdir -p /mnt/data/documents/Chewlin/vinland-maj
-   cd /mnt/data/documents/Chewlin/vinland-maj
+   mkdir -p /mnt/POOL/vinland-maj
+   cd /mnt/POOL/vinland-maj
    curl -fsSLO https://raw.githubusercontent.com/ThibaultCauche/vinland/main/services/nas-updater/nas_update.py
    sudo python3 nas_update.py
    ```
@@ -46,7 +47,7 @@ Dans l'interface web de TrueNAS, pas dans PowerShell.
    | Champ | Valeur |
    |---|---|
    | Description | Mise à jour Vinland |
-   | Command | `python3 /mnt/data/documents/Chewlin/vinland-maj/nas_update.py --apply` |
+   | Command | `python3 /mnt/POOL/vinland-maj/nas_update.py --apply` |
    | Run As User | `root` |
    | Schedule | Custom, `*/15 * * * *` |
    | Hide Standard Output | décoché |

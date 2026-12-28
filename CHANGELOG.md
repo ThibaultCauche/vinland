@@ -9,6 +9,17 @@ commit.
 
 ## [Non publié]
 
+### Ajouté
+- Publier une version depuis un téléphone : bouton « Run workflow » de
+  « Publier une version », dans l'onglet Actions de GitHub.
+- NAS : outil de mise à jour automatique des services depuis GitHub, avec
+  retour à l'ancienne version si un service ne répond plus
+  (`services/nas-updater/`, à installer une fois).
+
+### Corrigé
+- NAS : la mesure du volume à chaque téléchargement, déjà installée sur le
+  NAS, manquait dans le code de `main`.
+
 ## [2.5.0] - 2026-12-21
 
 Albums complets, artistes suivis, podcasts, volume égalisé, vagues au
