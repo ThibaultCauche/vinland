@@ -74,7 +74,10 @@ sont **ni construits ni testés** (voir le README).
 | `DownloadWorkerService` | Demande au NAS de récupérer un titre manquant puis de le retaguer. |
 | `ShareInboxService` | Boîte de réception des partages entre amis. |
 | `AvatarService` | Photos de profil (Navidrome n'en a pas). |
-| `StreamingImportService` | Import CSV d'une playlist d'une autre plateforme. |
+| `StreamingImportService` | Lit les exports d'une autre plateforme (CSV, JSON, ZIP). |
+| `DeezerPlaylistImport` | Lit une playlist publique Deezer par son lien. |
+| `ImportMatcher` | Retrouve un titre importé dans la bibliothèque. |
+| `InvitationService` | Liens d'invitation et création de compte. |
 | `UpdateCheckService`, `SelfUpdaterService`, `AndroidUpdaterService` | Détection et installation des nouvelles versions publiées sur GitHub. |
 | `FeedbackService` | Envoie un retour utilisateur sur Discord. |
 | `DeepLinkService` | Liens `vinland://track/<id>` (et `album`, `playlist`) ouverts depuis une autre app. |

@@ -9,6 +9,7 @@ import 'package:metadata_god/metadata_god.dart';
 import '../data/cache/library_cache.dart';
 import '../data/subsonic/subsonic_exception.dart';
 import '../domain/listening_stats.dart';
+import '../domain/missing_tracks.dart';
 import '../models/track.dart';
 import '../models/album.dart';
 import '../models/playlist.dart';
@@ -16,6 +17,7 @@ import '../models/friend_profile.dart';
 import '../models/pinned_item.dart';
 import '../models/recent_play.dart';
 import '../models/collab_playlist.dart';
+import 'import_matcher.dart';
 import 'legacy_file_migration.dart';
 import 'listening_log.dart';
 import 'navidrome_service.dart';
@@ -159,6 +161,16 @@ PlaylistSyncPlan planPlaylistSync(
   }
   return PlaylistSyncPlan(toRefresh, discovered);
 }
+
+/// Une liste d'un autre compte (playlist ou titres likes) comparee au NAS :
+/// chaque titre de l'export, et celui du NAS s'il y est.
+typedef MatchedList = ({
+  String name,
+  bool isLikes,
+  List<(Map<String, String>, Track?)> tracks,
+});
+
+typedef ImportSummary = ({int liked, int playlists, int missing});
 
 class MusicService {
   /// Une seule instance par processus, creee dans main.dart (ou par
@@ -444,6 +456,8 @@ class MusicService {
     _offlineBitRateKbps = offlineMaxBitRateKbps;
     _missingTracks = [];
     _missingTracksView = null;
+    _missingSync = _MissingSync.never;
+    _missingSyncTimer?.cancel();
     _recentPlays = [];
     _trackStates = {};
     _pinnedItems = [];
@@ -837,6 +851,38 @@ class MusicService {
     await _saveLikeSync();
   }
 
+  /// Like tout un lot (import d'un autre compte), chacun avec sa date :
+  /// elle garde l'ordre de l'ancienne plateforme. Envoye au NAS par
+  /// paquets ; ce qui n'arrive pas reste en attente comme un like normal.
+  /// Retourne les titres nouvellement likes.
+  Future<List<String>> likeTracks(Map<String, DateTime> dates) async {
+    final liked = <String>[];
+    for (final track in _allTracks) {
+      final date = dates[track.id];
+      if (date == null || track.isLiked) continue;
+      track.isLiked = true;
+      track.dateAdded = date;
+      liked.add(track.id);
+      if (track.id.startsWith('navidrome_')) {
+        _likeSync.pending[track.id] = true;
+      }
+    }
+    if (liked.isEmpty) return liked;
+    await saveToCache();
+    await _saveLikeSync();
+    final toSend = liked.where((id) => id.startsWith('navidrome_')).toList();
+    for (var i = 0; i < toSend.length; i += 100) {
+      final batch = toSend.skip(i).take(100).toList();
+      if (!await _navidrome.starTracks(batch)) break;
+      for (final id in batch) {
+        if (_likeSync.pending[id] == true) _likeSync.pending.remove(id);
+      }
+    }
+    await _saveLikeSync();
+    _syncLikesMirror();
+    return liked;
+  }
+
   /// Renvoie au NAS les likes et retraits faits hors-ligne. Ceux qui
   /// echouent encore restent en attente.
   Future<void> flushPendingLikes() async {
@@ -1041,6 +1087,116 @@ class MusicService {
     return playlist.id;
   }
 
+  /// Enregistre un compte importe : titres likes et playlists retrouves sur
+  /// le NAS, et le reste dans les titres manquants, a leur place.
+  Future<ImportSummary> importLibrary(List<MatchedList> lists) async {
+    final likes = <String, DateTime>{};
+    final missing = <Map<String, dynamic>>[];
+    // Les plus recents d'abord dans les exports : une date decroissante par
+    // ligne garde cet ordre dans « Titres likes » (la date de l'export est
+    // souvent absente, ou au jour pres). Meme echelle pour les titres
+    // manquants, qui s'y intercalent (voir likedWithMissing).
+    final now = DateTime.now();
+    var row = 0;
+    var playlists = 0;
+    for (final list in lists) {
+      if (list.isLikes) {
+        for (final (track, match) in list.tracks) {
+          final date = now.subtract(Duration(milliseconds: row++));
+          if (match != null) {
+            likes.putIfAbsent(match.id, () => date);
+          } else {
+            missing.add(_missingEntry(track, date, liked: true));
+          }
+        }
+        continue;
+      }
+      final playlist = await importPlaylist(list.name, [
+        for (final (_, match) in list.tracks)
+          if (match != null) match.id,
+      ]);
+      playlists++;
+      final key = playlist.serverId ?? playlist.id;
+      final seen = <String>{};
+      var position = 0;
+      for (final (track, match) in list.tracks) {
+        // Un titre en double n'est garde qu'une fois : il ne compte pas dans
+        // les places.
+        final id = match?.id ??
+            '${track['title']}\u0000${track['artist']}\u0000${track['album']}';
+        if (!seen.add(id)) continue;
+        if (match == null) {
+          missing.add({
+            ..._missingEntry(track, now, liked: false),
+            'playlists': {key: position},
+          });
+        }
+        position++;
+      }
+    }
+    final liked = await likeTracks(likes);
+    addMissingTracks(missing);
+    return (
+      liked: liked.length,
+      playlists: playlists,
+      missing: missing
+          .map((m) => '${m['title']}\u0000${m['artist']}\u0000${m['album']}')
+          .toSet()
+          .length,
+    );
+  }
+
+  static Map<String, dynamic> _missingEntry(
+          Map<String, String> track, DateTime date,
+          {required bool liked}) =>
+      {
+        'title': track['title'] ?? '',
+        'artist': track['artist'] ?? '',
+        'album': track['album'] ?? '',
+        'dateAdded': date.toIso8601String(),
+        'liked': liked,
+      };
+
+  /// Playlist recuperee d'une autre plateforme. Une playlist du meme nom est
+  /// completee plutot que dupliquee : relancer le meme import ne double
+  /// rien.
+  Future<Playlist> importPlaylist(
+      String name, Iterable<String> trackIds) async {
+    final ids = trackIds.toSet().toList();
+    for (final known in _playlists) {
+      if (known.name == name &&
+          known.isOwnedByCurrentUser &&
+          known.collabGroupId == null) {
+        await addTracksToPlaylist(known.id, ids);
+        return known;
+      }
+    }
+    final playlist = Playlist(
+      id: 'import_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      trackIds: ids,
+    );
+    if (_navidrome.isConnected) {
+      final serverId = await _navidrome.createServerPlaylist(name);
+      if (serverId != null) {
+        final filled = await _navidrome.replacePlaylistSongs(serverId,
+            [for (final id in ids) id.replaceFirst('navidrome_', '')]);
+        if (filled) {
+          playlist.serverId = serverId;
+        } else {
+          // Restee vide sur le NAS, la prochaine synchro viderait aussi
+          // celle-ci. Sans id serveur, elle sera republiee en entier.
+          await _navidrome.deleteServerPlaylist(serverId);
+        }
+      }
+    }
+    // Ajoutee une fois publiee : une synchro en cours republierait sinon
+    // une playlist encore sans id serveur.
+    _playlists.add(playlist);
+    _debouncedSave();
+    return playlist;
+  }
+
   Future<void> addToPlaylist(String playlistId, String trackId) async {
     final playlist = _playlists.firstWhere((p) => p.id == playlistId);
     if (!playlist.trackIds.contains(trackId)) {
@@ -1079,6 +1235,7 @@ class MusicService {
   Future<void> deletePlaylist(String playlistId) async {
     final playlist = _playlists.firstWhere((p) => p.id == playlistId);
     _playlists.removeWhere((p) => p.id == playlistId);
+    _forgetMissingOf(playlist);
     _debouncedSave();
     _playlistSyncDebounce.remove(playlistId)?.cancel();
     if (playlist.serverId != null) {
@@ -1311,6 +1468,7 @@ class MusicService {
       'offlineCollections': _offlineCollections.toList(),
       'offlineBitRateKbps': _offlineBitRateKbps,
       'missingTracks': _missingTracks,
+      'missingTracksSync': _missingSync.name,
       'recentPlays': _recentPlays.map((r) => r.toJson()).toList(),
       'playlists': _playlists.map((pl) => pl.toJson()).toList(),
       'pinnedItems': _pinnedItems.map((p) => p.toJson()).toList(),
@@ -1425,6 +1583,9 @@ class MusicService {
             .toList() ??
         [];
     _missingTracksView = null;
+    _missingSync = _MissingSync.values
+            .asNameMap()[data['missingTracksSync']?.toString()] ??
+        _MissingSync.never;
     _recentPlays = (data['recentPlays'] as List?)
             ?.map((r) => RecentPlay.fromJson(Map<String, dynamic>.from(r)))
             .toList() ??
@@ -2209,55 +2370,152 @@ class MusicService {
     if (changed) _debouncedSave();
   }
 
-  void setMissingTracks(List<Map<String, dynamic>> tracks) {
-    _missingTracks = tracks;
-    _missingTracksView = null;
-    _debouncedSave();
+  /// Playlist supprimee : ses titres manquants ne sont plus a chercher, sauf
+  /// s'ils viennent aussi des likes ou d'une autre playlist.
+  void _forgetMissingOf(Playlist playlist) {
+    var changed = false;
+    _missingTracks.removeWhere((m) {
+      final places = missingPlaylistsOf(m);
+      final before = places.length;
+      places
+        ..remove(playlist.id)
+        ..remove(playlist.serverId);
+      if (places.length == before) return false;
+      m['playlists'] = places;
+      changed = true;
+      return places.isEmpty && !isMissingLiked(m);
+    });
+    if (changed) _missingChanged();
   }
 
-  /// Ajoute des titres manquants en ignorant les doublons (meme
-  /// titre/artiste/album deja present), sans toucher a ceux deja
-  /// enregistres par un import precedent.
-  void addMissingTracks(List<Map<String, dynamic>> tracks) {
-    for (final t in tracks) {
-      final exists = _missingTracks.any((m) =>
-          m['title'] == t['title'] &&
-          m['artist'] == t['artist'] &&
-          m['album'] == t['album']);
-      if (!exists) _missingTracks.add(t);
-    }
+  void _missingChanged() {
     _missingTracksView = null;
+    _missingSync = _MissingSync.toSend;
+    _missingRevision++;
     _debouncedSave();
+    if (_missingMirror == null) return;
+    _missingSyncTimer?.cancel();
+    _missingSyncTimer =
+        Timer(const Duration(seconds: 3), () => unawaited(syncMissingTracks()));
+  }
+
+  void setMissingTracks(List<Map<String, dynamic>> tracks) {
+    _missingTracks = tracks;
+    _missingChanged();
+  }
+
+  /// Ajoute des titres manquants sans doublon et sans toucher a ceux deja
+  /// enregistres par un import precedent (voir mergeMissingTracks).
+  void addMissingTracks(List<Map<String, dynamic>> tracks) {
+    if (tracks.isEmpty) return;
+    mergeMissingTracks(_missingTracks, tracks);
+    _missingChanged();
   }
 
   void clearMissingTracks() {
     _missingTracks = [];
-    _missingTracksView = null;
-    _debouncedSave();
+    _missingChanged();
   }
 
-  /// Associe un titre "manquant" (importe via CSV, jamais retrouve
-  /// automatiquement sur le NAS -- voir StreamingMatchScreen._likeMatched)
-  /// a un vrai titre de la bibliotheque, choisi manuellement par
-  /// l'utilisateur ou propose apres un telechargement automatique (voir
-  /// MissingTracksScreen). Reprend la date synthetique posee sur l'entree
-  /// manquante pour que le titre garde sa place dans l'ordre d'import une
-  /// fois bascule dans les vrais titres likes (voir MusicService.likedTracks).
+  /// Associe un titre "manquant" (importe d'une autre plateforme, jamais
+  /// retrouve automatiquement sur le NAS -- voir AppState.importLibrary) a un
+  /// vrai titre de la bibliotheque, choisi manuellement par l'utilisateur ou
+  /// propose apres un telechargement (voir MissingTracksScreen). Il prend la
+  /// place de l'entree manquante : meme date dans les titres likes, meme
+  /// position dans ses playlists.
   Future<void> resolveMissingTrack(
       Map<String, dynamic> entry, String trackId) async {
-    final track = _allTracks.firstWhere(
-      (t) => t.id == trackId,
-      orElse: () => throw Exception('Track $trackId not found'),
-    );
-    final importDate = DateTime.tryParse((entry['dateAdded'] ?? '').toString());
-    track.isLiked = true;
-    track.dateAdded = importDate ?? track.dateAdded ?? DateTime.now();
-    if (track.id.startsWith('navidrome_')) {
-      await _navidrome.starTrack(track.id);
+    if (!_allTracks.any((t) => t.id == trackId)) {
+      throw Exception('Track $trackId not found');
     }
-    _missingTracks.remove(entry);
-    _missingTracksView = null;
+    await _resolveMissing([(entry, trackId)]);
+  }
+
+  Future<void> _resolveMissing(
+      List<(Map<String, dynamic>, String)> found) async {
+    final likes = <String, DateTime>{};
+    for (final (entry, trackId) in found) {
+      if (isMissingLiked(entry)) {
+        likes[trackId] =
+            DateTime.tryParse('${entry['dateAdded']}') ?? DateTime.now();
+      }
+      for (final playlist in _playlists) {
+        final index = resolvedIndexIn(playlist, entry, _missingTracks);
+        if (index == null || playlist.trackIds.contains(trackId)) continue;
+        playlist.trackIds.insert(index, trackId);
+        _syncPlaylistToServer(playlist);
+      }
+      _missingTracks.removeWhere((m) => isSameMissing(m, entry));
+    }
+    _missingChanged();
+    await likeTracks(likes);
     await saveToCache();
+  }
+
+  /// Titres manquants arrives sur le NAS entre-temps (telecharges par
+  /// quelqu'un d'autre, ou depuis un autre ecran) : remis a leur place sans
+  /// rien demander, seulement quand titre et artiste sont les memes.
+  Future<int> adoptFoundMissingTracks() async {
+    if (_missingTracks.isEmpty || _allTracks.isEmpty) return 0;
+    final matcher = ImportMatcher(_allTracks);
+    final found = <(Map<String, dynamic>, String)>[];
+    for (final entry in _missingTracks) {
+      final match = matcher.match('${entry['title']}', '${entry['artist']}',
+          album: '${entry['album']}');
+      if (match != null && match.confidence >= 0.95) {
+        found.add((entry, match.track.id));
+      }
+    }
+    if (found.isNotEmpty) await _resolveMissing(found);
+    return found.length;
+  }
+
+  /// Titres manquants gardes aussi sur le compte, pour les retrouver sur les
+  /// autres appareils (voir ProfileMirror).
+  ProfileMirror? _missingMirror;
+  Timer? _missingSyncTimer;
+  int _missingRevision = 0;
+  _MissingSync _missingSync = _MissingSync.never;
+  static const missingProfileKey = 'missing';
+
+  set missingMirror(ProfileMirror mirror) => _missingMirror = mirror;
+
+  /// Aligne les titres manquants avec ceux du compte. Une modification faite
+  /// ici et pas encore envoyee gagne ; sinon le serveur fait foi. La toute
+  /// premiere fois, les deux listes sont reunies pour ne rien perdre.
+  Future<void> syncMissingTracks() async {
+    final mirror = _missingMirror;
+    if (mirror == null || !_navidrome.isConnected) return;
+    final account = _navidrome.username;
+    final revision = _missingRevision;
+    if (_missingSync == _MissingSync.toSend) {
+      if (await mirror.write(
+              missingProfileKey, packMissingTracks(_missingTracks)) &&
+          account == _navidrome.username &&
+          revision == _missingRevision) {
+        _missingSync = _MissingSync.done;
+        _debouncedSave();
+      }
+      return;
+    }
+    final data = await mirror.read(missingProfileKey);
+    // Modifie ou deconnecte pendant la lecture : on garde ce qu'on a.
+    if (account != _navidrome.username || revision != _missingRevision) return;
+    final remote = data == null ? null : unpackMissingTracks(data);
+    if (_missingSync == _MissingSync.never && _missingTracks.isNotEmpty) {
+      final merged = [...?remote];
+      mergeMissingTracks(merged, _missingTracks);
+      _missingTracks = merged;
+      _missingChanged();
+      return;
+    }
+    if (remote == null) return;
+    if (jsonEncode(remote) != jsonEncode(_missingTracks)) {
+      _missingTracks = remote;
+      _missingTracksView = null;
+    }
+    _missingSync = _MissingSync.done;
+    _debouncedSave();
   }
 
   Future<void> clearAllLikes() async {
@@ -2268,3 +2526,7 @@ class MusicService {
     _debouncedSave();
   }
 }
+
+/// Titres manquants par rapport a ceux du compte : jamais compares, modifies
+/// ici et a envoyer, ou identiques.
+enum _MissingSync { never, toSend, done }

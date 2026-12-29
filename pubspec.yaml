@@ -29,6 +29,8 @@ dependencies:
   permission_handler: ^11.3.1
   http: ^1.2.0
   xml: ^6.5.0
+  # Exports zippes (Spotify, Google Takeout, Exportify) lus par l'import.
+  archive: ^4.0.9
   metadata_god: ^0.5.2
   flutter_secure_storage: ^9.2.2
   intl: ^0.19.0

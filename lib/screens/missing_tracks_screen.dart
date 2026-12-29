@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../domain/missing_tracks.dart';
 import '../providers/app_state.dart';
 import '../models/track.dart';
 import '../services/download_worker_service.dart';
@@ -99,6 +100,12 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
         (entry['artist'] ?? '').toString(),
         (entry['title'] ?? '').toString(),
       );
+      // Meme titre, meme artiste : associe d'office, sans rien demander.
+      await state.adoptFoundMissingTracks();
+      if (!state.missingTracks.any((m) => isSameMissing(m, entry))) {
+        _showMessage('"${entry['title']}" est arrivé.');
+        return;
+      }
       final candidates = state.musicService.allTracks
           .where((t) => !beforeIds.contains(t.id))
           .toList();

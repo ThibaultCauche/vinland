@@ -1,3 +1,4 @@
+import '../domain/missing_tracks.dart';
 import '../domain/offline_playback.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -39,20 +40,21 @@ class PlaylistScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final isReadOnly = readOnly || smart;
     return Selector<AppState, List<Track>>(
+      // Dans l'ordre de la playlist (pas celui de la bibliotheque), avec les
+      // titres d'un import encore absents du NAS a leur place.
       selector: (_, state) {
-        if (smart) {
-          final byId = {for (final t in state.allTracks) t.id: t};
-          return playlist.trackIds
-              .map((id) => byId[id])
-              .whereType<Track>()
-              .toList();
-        }
-        return state.allTracks
-            .where((t) => playlist.trackIds.contains(t.id))
-            .toList();
+        final byId = {for (final t in state.allTracks) t.id: t};
+        final tracks =
+            playlist.trackIds.map((id) => byId[id]).whereType<Track>().toList();
+        return isReadOnly
+            ? tracks
+            : playlistWithMissing(playlist, tracks, state.missingTracks);
       },
-      builder: (context, tracks, child) {
+      builder: (context, shownTracks, child) {
         final state = context.read<AppState>();
+        // Un titre absent du NAS n'a rien a jouer ni a telecharger.
+        final tracks = shownTracks.where((t) => !t.isPlaceholder).toList();
+        final missingCount = shownTracks.length - tracks.length;
 
         void recordRecent() {
           // Une playlist intelligente n'existe pas comme playlist : la
@@ -122,7 +124,8 @@ class PlaylistScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '${playlist.trackIds.length} titre${playlist.trackIds.length > 1 ? 's' : ''}',
+                            '${playlist.trackIds.length} titre${playlist.trackIds.length > 1 ? 's' : ''}'
+                            '${missingCount > 0 ? ' • $missingCount manquant${missingCount > 1 ? 's' : ''}' : ''}',
                             style: const TextStyle(
                                 color: Colors.white54, fontSize: 14),
                           ),
@@ -178,7 +181,7 @@ class PlaylistScreen extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: tracks.isEmpty
+                child: shownTracks.isEmpty
                     ? const Center(
                         child: Text('Aucun titre dans cette playlist',
                             style: TextStyle(color: Colors.white38)),
@@ -187,18 +190,20 @@ class PlaylistScreen extends StatelessWidget {
                         key: PageStorageKey('playlist_${playlist.id}'),
                         padding:
                             EdgeInsets.only(bottom: bottomBarReserve(context)),
-                        itemCount: tracks.length,
+                        itemCount: shownTracks.length,
                         itemBuilder: (context, i) => Selector<AppState, Track?>(
                           selector: (_, s) => s.displayTrack,
                           builder: (context, currentTrack, __) => TrackTile(
-                            track: tracks[i],
-                            isPlaying: currentTrack?.id == tracks[i].id,
+                            track: shownTracks[i],
+                            isPlaying: currentTrack?.id == shownTracks[i].id,
                             onTap: () {
                               recordRecent();
-                              state.playTrack(tracks[i], trackList: tracks);
+                              state.playTrack(shownTracks[i],
+                                  trackList: tracks);
                             },
-                            onLike: () => state.toggleLike(tracks[i].id),
-                            onMore: () => _showTrackOptions(context, tracks[i],
+                            onLike: () => state.toggleLike(shownTracks[i].id),
+                            onMore: () => _showTrackOptions(
+                                context, shownTracks[i],
                                 readOnly: isReadOnly),
                           ),
                         ),

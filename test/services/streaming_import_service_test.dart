@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:vinland/services/streaming_import_service.dart';
@@ -176,6 +177,107 @@ void main() {
 
     test('format inconnu : liste vide', () async {
       expect(await json({'autre': 1}), isEmpty);
+    });
+  });
+
+  group('compte entier', () {
+    List<int> bytes(String text) => utf8.encode(text);
+
+    test('export officiel de Spotify : playlists et titres likes', () {
+      final lists = StreamingImportService.readEntries([
+        (
+          'Playlist1.json',
+          bytes(jsonEncode({
+            'playlists': [
+              {
+                'name': 'Été 🌞',
+                'items': [
+                  {
+                    'track': {
+                      'trackName': 'One More Time',
+                      'artistName': 'Daft Punk',
+                      'albumName': 'Discovery',
+                    },
+                    'addedDate': '2024-06-01'
+                  },
+                  {
+                    'track': null,
+                    'episode': {'episodeName': 'Podcast'}
+                  },
+                ]
+              },
+              {'name': 'Vide', 'items': <Object>[]},
+            ]
+          }))
+        ),
+        (
+          'YourLibrary.json',
+          bytes(jsonEncode({
+            'tracks': [
+              {'artist': 'Queen', 'album': 'Hot Space', 'track': 'Cool Cat'}
+            ],
+            'albums': <Object>[],
+          }))
+        ),
+      ]);
+      expect(lists.map((l) => (l.name, l.isLikes, l.tracks.length)),
+          [('Été 🌞', false, 1), ('Titres likés', true, 1)]);
+      expect(lists.last.tracks.single['title'], 'Cool Cat');
+    });
+
+    test('Exportify : une playlist par fichier, les likes reconnus', () {
+      const csv = 'Track URI,Track Name,Album Name,Artist Name(s)\n'
+          'spotify:track:1,Cool Cat,Hot Space,Queen\n';
+      final lists = StreamingImportService.readEntries([
+        ('liked_songs.csv', bytes(csv)),
+        ('road_trip.csv', bytes(csv)),
+      ]);
+      expect(lists.map((l) => (l.name, l.isLikes)),
+          [('liked songs', true), ('road trip', false)]);
+    });
+
+    test('Google Takeout en francais : titres pris dans la bibliotheque', () {
+      final lists = StreamingImportService.readEntries([
+        (
+          'morceaux de la bibliothèque musicale.csv',
+          bytes('ID de la vidéo,Titre,Album,Artiste 1\n'
+              'aaaaaaaaaaa,Cool Cat,Hot Space,Queen\n')
+        ),
+        (
+          'Road trip-vidéos.csv',
+          bytes('ID de la vidéo,Horodatage\n'
+              'aaaaaaaaaaa,2024-01-01T10:00:00+00:00\n'
+              'bbbbbbbbb-_,2024-01-02T10:00:00+00:00\n')
+        ),
+        (
+          'vidéos.csv',
+          bytes('ID,Durée,Langue,Catégorie\nccccccccccc,12,fr,Gens\n')
+        ),
+      ]);
+      expect(lists.map((l) => (l.name, l.isLikes)),
+          [('Bibliothèque YouTube Music', true), ('Road trip', false)]);
+      expect(lists.last.tracks.first['title'], 'Cool Cat');
+      expect(lists.last.tracks.last['videoId'], 'bbbbbbbbb-_');
+      expect(lists.last.needsLookup, isTrue);
+    });
+
+    test('un ZIP se lit tel quel, sans ouvrir les autres fichiers', () async {
+      final archive = Archive()
+        ..add(ArchiveFile.string('Spotify Account Data/Userdata.json', '{}'))
+        ..add(ArchiveFile.string('Spotify Account Data/YourLibrary.json',
+            '{"tracks":[{"artist":"Queen","album":"","track":"Cool Cat"}]}'));
+      final path = write('my_spotify_data.zip', ZipEncoder().encode(archive));
+      final lists = await StreamingImportService.readFiles([path]);
+      expect(lists.single.tracks.single['artist'], 'Queen');
+    });
+
+    test('un ZIP abime donne un message clair', () async {
+      final path = write('x.zip', [80, 75, 3, 4, 0, 0]);
+      final result = StreamingImportService.readFiles([path]);
+      await expectLater(
+          result
+              .then((l) => l.isEmpty ? throw const ImportFileException('') : l),
+          throwsA(isA<ImportFileException>()));
     });
   });
 }

@@ -10,6 +10,18 @@ commit.
 ## [Non publié]
 
 ### Ajouté
+- Inviter quelqu'un : Paramètres > « Inviter quelqu'un » (compte admin) crée
+  un lien personnel, valable une fois et 7 jours. La personne choisit son
+  nom et son mot de passe, dans l'app ou sur la page du lien, et son compte
+  est prêt.
+- « Importer ma musique » reprend un compte entier : plusieurs playlists à
+  la fois, avec leur nom et leur ordre, en plus des titres likés. Accepte
+  les fichiers CSV, JSON et ZIP (export officiel Spotify, Exportify, Google
+  Takeout pour YouTube Music) et le lien d'une playlist publique Deezer.
+- Les titres d'une playlist importée absents du NAS s'affichent en gris à
+  leur place, sur téléphone et PC. Dès qu'ils arrivent sur le NAS, ils la
+  reprennent tout seuls.
+- La liste des titres manquants suit le compte sur tous ses appareils.
 - Publier une version depuis un téléphone : bouton « Run workflow » de
   « Publier une version », dans l'onglet Actions de GitHub.
 - NAS : outil de mise à jour automatique des services depuis GitHub, avec
@@ -17,6 +29,9 @@ commit.
   (`services/nas-updater/`, à installer une fois).
 
 ### Corrigé
+- Sur téléphone, une playlist s'affiche dans son ordre, plus dans celui de
+  la bibliothèque.
+- Importer des titres likés garde leur ordre d'origine.
 - NAS : la mesure du volume à chaque téléchargement, déjà installée sur le
   NAS, manquait dans le code de `main`.
 - NAS : l'outil de mise à jour automatique marche aussi dans un dossier

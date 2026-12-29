@@ -16,7 +16,8 @@ Je voulais garder le contrôle de ma bibliothèque musicale (pas d'abonnement, p
 - Lecture en streaming depuis un serveur [Navidrome](https://www.navidrome.org/) auto-hébergé, accessible à distance via un tunnel sécurisé
 - Bibliothèque : albums, artistes, recherche, playlists — y compris des **playlists collaboratives**
 - Fonctionnalités sociales : profils d'amis, découverte des albums qu'ils écoutent
-- **Import depuis une plateforme de streaming** : fait correspondre une playlist externe aux morceaux déjà présents sur le NAS (ou à défaut affiche les métadonnées réelles du titre, pas un simple "indisponible")
+- **Import depuis une plateforme de streaming** : reprend playlists et titres likés (Spotify, Deezer, YouTube Music) dans leur ordre ; les titres absents du NAS restent affichés comme manquants
+- **Invitations** : un lien personnel permet à un proche de créer son compte lui-même
 - Lecture Bluetooth avec gestion des appareils de confiance, file d'attente, thèmes personnalisables
 - Mise à jour automatique de l'app (Android et Windows) via GitHub Actions
 

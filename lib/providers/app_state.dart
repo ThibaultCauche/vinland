@@ -794,6 +794,7 @@ class AppState extends ChangeNotifier
     }
     // Albums/playlists telecharges : leurs nouveaux titres aussi.
     unawaited(_refreshOfflineCollections());
+    unawaited(_refreshMissingTracks());
   }
 
   /// Retourne false si GitHub a refuse la verification (limite de requetes
@@ -1128,6 +1129,38 @@ class AppState extends ChangeNotifier
 
   void clearMissingTracks() {
     _music.clearMissingTracks();
+    _notify();
+  }
+
+  /// Voir MusicService.importLibrary.
+  Future<ImportSummary> importLibrary(List<MatchedList> lists) async {
+    final likedBefore = {
+      if (_autoDownloadLikes)
+        for (final t in allTracks)
+          if (t.isLiked) t.id,
+    };
+    final summary = await _music.importLibrary(lists);
+    if (_autoDownloadLikes && summary.liked > 0) {
+      unawaited(downloadTracksOffline(allTracks
+          .where((t) => t.isLiked && !likedBefore.contains(t.id))
+          .toList()));
+    }
+    _notify();
+    return summary;
+  }
+
+  /// Voir MusicService.adoptFoundMissingTracks.
+  Future<int> adoptFoundMissingTracks() async {
+    final found = await _music.adoptFoundMissingTracks();
+    if (found > 0) _notify();
+    return found;
+  }
+
+  /// Titres manquants : ceux des autres appareils, puis ceux qui viennent
+  /// d'arriver sur le NAS.
+  Future<void> _refreshMissingTracks() async {
+    await _music.syncMissingTracks();
+    await adoptFoundMissingTracks();
     _notify();
   }
 

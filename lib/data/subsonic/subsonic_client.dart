@@ -307,6 +307,12 @@ class SubsonicClient {
     });
   }
 
+  /// Like plusieurs titres d'un coup (parametre `id` repete). En POST : une
+  /// centaine d'ids ne tient pas toujours dans une URL. Rejouable sans
+  /// risque.
+  Future<void> starAll(List<String> ids) =>
+      post('star.view', params: {'id': ids}, retry: true);
+
   Future<void> unstar({String? id, String? albumId}) async {
     await get('unstar.view', params: {
       if (id != null) 'id': id,

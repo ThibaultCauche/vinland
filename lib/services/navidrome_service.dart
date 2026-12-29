@@ -519,6 +519,9 @@ class NavidromeService {
   Future<bool> starTrack(String trackId) =>
       _write('starTrack', () => _client.star(id: _cleanId(trackId)));
 
+  Future<bool> starTracks(List<String> trackIds) => _write(
+      'starTracks', () => _client.starAll(trackIds.map(_cleanId).toList()));
+
   Future<bool> unstarTrack(String trackId) =>
       _write('unstarTrack', () => _client.unstar(id: _cleanId(trackId)));
 
