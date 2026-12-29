@@ -9,7 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vinland/providers/app_state.dart';
 import 'package:vinland/screens/admin/admin_screen.dart';
 import 'package:vinland/screens/admin/admin_widgets.dart';
+import 'package:vinland/screens/invite_people_screen.dart';
 import 'package:vinland/services/admin_service.dart';
+import 'package:vinland/services/invitation_service.dart';
 import 'package:vinland/services/play_reporter.dart';
 import 'package:vinland/theme/mobile_theme.dart';
 import 'package:vinland/theme/solid_color_effect.dart';
@@ -116,6 +118,7 @@ class _Nas {
         'active': [
           {'artist': 'Air', 'title': 'La femme', 'status': 'running'},
         ],
+        'batches': {'waiting': 1200, 'paused': 'disk_full'},
         'recent': [
           {
             'artist': 'Justice',
@@ -249,6 +252,8 @@ void main() {
     await show(tester, AdminScreen(service: nas.service));
     await tap(tester, find.text('Demandes'));
     expect(find.text('Lisztomania'), findsOneWidget);
+    expect(find.text('1\u202f200'), findsOneWidget);
+    expect(find.textContaining('presque plein'), findsOneWidget);
     await tap(tester, find.text('Échecs'));
     expect(find.text('Lisztomania'), findsNothing);
     await tap(tester, find.text('Genesis'));
@@ -292,6 +297,29 @@ void main() {
     expect(await PlayReporter.isAcknowledged('lea'), isTrue);
     await show(tester, gate(const Key('2')));
     expect(find.text("J'ai compris"), findsNothing);
+  });
+
+  testWidgets('mot de passe oublie : le lien du bon compte est pret',
+      (tester) async {
+    await show(
+      tester,
+      InvitePeopleScreen(
+        resetFor: 'Lea',
+        service: InvitationService(
+          baseUrl: 'https://nas.ts.net/w',
+          client: MockClient((r) async {
+            if (r.method == 'GET') {
+              return http.Response('{"invitations": []}', 200);
+            }
+            expect(r.url.path, '/w/password-resets');
+            expect((jsonDecode(r.body) as Map)['username'], 'Lea');
+            return http.Response('{"code": "abc"}', 201);
+          }),
+        ),
+      ),
+    );
+    expect(find.text('Nouveau mot de passe pour Lea'), findsOneWidget);
+    expect(find.text('https://nas.ts.net/w/invite/abc'), findsOneWidget);
   });
 
   test('nombres et durees lisibles', () {

@@ -325,7 +325,7 @@ class DeepLinkService {
       if (ctx == null || !ctx.mounted) return;
       ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
         content: Text('Tu es déjà connecté à un compte. Déconnecte-toi dans '
-            'les paramètres pour utiliser cette invitation.'),
+            'les paramètres pour utiliser ce lien.'),
         backgroundColor: Color(0xFF2A2A2A),
       ));
       return;

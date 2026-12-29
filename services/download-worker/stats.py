@@ -144,12 +144,15 @@ def _prune(db: sqlite3.Connection) -> None:
     )
 
 
-def record_download_request(username: str) -> None:
+def record_download_request(username: str, count: int = 1) -> None:
+    if not count:
+        return
     with _db() as db:
         db.execute(
-            "INSERT INTO user_day(day, user, downloads) VALUES(?,?,1) "
-            "ON CONFLICT(day, user) DO UPDATE SET downloads = downloads + 1",
-            (_today().isoformat(), username.lower()),
+            "INSERT INTO user_day(day, user, downloads) VALUES(?,?,?) "
+            "ON CONFLICT(day, user) DO UPDATE "
+            "SET downloads = downloads + excluded.downloads",
+            (_today().isoformat(), username.lower(), count),
         )
 
 

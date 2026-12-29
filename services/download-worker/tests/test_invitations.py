@@ -17,6 +17,8 @@ import navidrome_fake
 import pytest
 import server
 
+ALICE_USER = {"id": "u1", "userName": "Alice", "isAdmin": True}
+BOB_USER = {"id": "u2", "userName": "Bob", "isAdmin": False, "email": "b@ex.fr"}
 SERVER_URL = "https://nas.exemple.ts.net"
 
 
@@ -37,9 +39,21 @@ class _AdminNavidrome(navidrome_fake._Handler):
     def do_GET(self):
         if self.path.startswith("/api/user"):
             assert self.headers["X-ND-Authorization"] == "Bearer jeton"
-            self._json(200, self.users)
+            if self.path.startswith("/api/user/"):
+                self._json(200, self._user())
+            else:
+                self._json(200, self.users)
             return
         super().do_GET()
+
+    def _user(self) -> dict:
+        return next(u for u in self.users if u["id"] == self.path.rsplit("/", 1)[1])
+
+    def do_PUT(self):
+        assert self.headers["X-ND-Authorization"] == "Bearer jeton"
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self._user().update(body)
+        self._json(200, {})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -62,7 +76,7 @@ def _serve(handler: type[BaseHTTPRequestHandler]):
 
 @pytest.fixture
 def base_url(monkeypatch, tmp_path):
-    monkeypatch.setattr(_AdminNavidrome, "users", [{"userName": "Alice"}])
+    monkeypatch.setattr(_AdminNavidrome, "users", [dict(ALICE_USER)])
     monkeypatch.setattr(_AdminNavidrome, "admin", True)
     navidrome, navidrome_url = _serve(_AdminNavidrome)
     monkeypatch.setenv("NAVIDROME_URL", navidrome_url)
@@ -225,3 +239,61 @@ def test_ni_le_code_ni_le_mot_de_passe_ne_sont_gardes(base_url, tmp_path, capfd)
     out = capfd.readouterr()
     assert code not in out.out + out.err
     assert "motdepasse" not in out.out + out.err
+
+
+def _reset(base_url: str, username: str, headers=ALICE):
+    return _call(
+        "POST",
+        f"{base_url}/password-resets",
+        {"server_url": SERVER_URL, "username": username},
+        headers,
+    )
+
+
+@pytest.fixture
+def bob(base_url):
+    _AdminNavidrome.users.append(dict(BOB_USER))
+    return _AdminNavidrome.users[-1]
+
+
+def test_mot_de_passe_oublie_le_lien_en_fait_choisir_un_nouveau(base_url, bob):
+    status, body = _reset(base_url, "bob")
+    assert status == 201
+    code = json.loads(body)["code"]
+    info = json.loads(_call("GET", f"{base_url}/invite/{code}/info")[1])
+    assert info["username"] == "Bob"
+    assert "Nouveau mot de passe" in _call("GET", f"{base_url}/invite/{code}")[1]
+
+    # Un autre nom envoye avec le lien ne change pas de compte.
+    status, body = _accept(base_url, code, username="Alice", password="nouveaumdp")
+    assert status == 201
+    assert json.loads(body)["username"] == "Bob"
+    assert bob == {**BOB_USER, "password": "nouveaumdp"}
+    assert "password" not in _AdminNavidrome.users[0]
+    assert _accept(base_url, code, password="encoreunautre")[0] == 404
+
+
+def test_jamais_de_lien_de_mot_de_passe_pour_un_admin(base_url, bob):
+    assert _reset(base_url, "alice")[0] == 403
+    assert _reset(base_url, "personne")[0] == 404
+    code = json.loads(_reset(base_url, "bob")[1])["code"]
+    bob["isAdmin"] = True  # devenu admin entre-temps
+    assert _accept(base_url, code)[0] == 403
+    assert "password" not in bob
+
+
+def test_un_nouveau_lien_de_mot_de_passe_annule_le_precedent(base_url, bob):
+    first = json.loads(_reset(base_url, "bob")[1])["code"]
+    invitation = _invite(base_url)["code"]
+    second = json.loads(_reset(base_url, "bob")[1])["code"]
+    assert _accept(base_url, first)[0] == 404
+    assert _accept(base_url, second)[0] == 201
+    assert _accept(base_url, invitation)[0] == 201
+
+
+def test_seul_un_admin_voit_les_comptes_et_cree_un_lien(base_url, bob):
+    url = f"{base_url}/accounts"
+    assert json.loads(_call("GET", url, headers=ALICE)[1]) == {"accounts": ["Bob"]}
+    for headers in (BOB, {"X-Api-Key": "test"}):
+        assert _call("GET", url, headers=headers)[0] == 403
+        assert _reset(base_url, "bob", headers)[0] == 403

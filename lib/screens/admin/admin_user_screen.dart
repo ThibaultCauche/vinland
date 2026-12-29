@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../services/admin_service.dart';
 import '../../widgets/app_background.dart';
+import '../invite_people_screen.dart';
 import 'admin_widgets.dart';
 
 /// Un compte : son activite, ce qu'il ecoute, et les actions de l'admin.
@@ -22,18 +23,15 @@ class _AdminUserScreenState extends State<AdminUserScreen> {
 
   AdminUser get _user => widget.user;
 
-  Future<void> _open(bool deleting) async {
+  Future<void> _delete() async {
     final done = await showDialog<bool>(
       context: context,
-      builder: (_) => _UserActionDialog(
-          service: widget.service, user: _user, deleting: deleting),
+      builder: (_) => _DeleteDialog(service: widget.service, user: _user),
     );
     if (done != true || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(deleting
-            ? 'Compte ${_user.username} supprimé'
-            : 'Mot de passe de ${_user.username} changé')));
-    if (deleting) Navigator.pop(context, true);
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Compte ${_user.username} supprimé')));
+    Navigator.pop(context, true);
   }
 
   @override
@@ -103,9 +101,16 @@ class _AdminUserScreenState extends State<AdminUserScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.key, color: Colors.white70),
-                title: const Text('Changer le mot de passe',
+                title: const Text('Mot de passe oublié',
                     style: TextStyle(color: Colors.white)),
-                onTap: () => _open(false),
+                subtitle: const Text('Un lien pour en choisir un nouveau',
+                    style: TextStyle(color: Colors.white54)),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          InvitePeopleScreen(resetFor: _user.username)),
+                ),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -113,7 +118,7 @@ class _AdminUserScreenState extends State<AdminUserScreen> {
                     const Icon(Icons.delete_outline, color: Colors.redAccent),
                 title: const Text('Supprimer le compte',
                     style: TextStyle(color: Colors.redAccent)),
-                onTap: () => _open(true),
+                onTap: _delete,
               ),
             ],
           ],
@@ -121,30 +126,24 @@ class _AdminUserScreenState extends State<AdminUserScreen> {
       );
 }
 
-/// Nouveau mot de passe, ou suppression confirmee en retapant le nom.
-class _UserActionDialog extends StatefulWidget {
-  const _UserActionDialog(
-      {required this.service, required this.user, required this.deleting});
+/// Suppression, confirmee en retapant le nom du compte.
+class _DeleteDialog extends StatefulWidget {
+  const _DeleteDialog({required this.service, required this.user});
 
   final AdminService service;
   final AdminUser user;
-  final bool deleting;
 
   @override
-  State<_UserActionDialog> createState() => _UserActionDialogState();
+  State<_DeleteDialog> createState() => _DeleteDialogState();
 }
 
-class _UserActionDialogState extends State<_UserActionDialog> {
+class _DeleteDialogState extends State<_DeleteDialog> {
   final _text = TextEditingController();
   bool _busy = false;
   String? _error;
 
-  bool get _deleting => widget.deleting;
   String get _name => widget.user.username;
-
-  bool get _ready => _deleting
-      ? _text.text.trim().toLowerCase() == _name.toLowerCase()
-      : _text.text.length >= 8;
+  bool get _ready => _text.text.trim().toLowerCase() == _name.toLowerCase();
 
   @override
   void dispose() {
@@ -158,14 +157,8 @@ class _UserActionDialogState extends State<_UserActionDialog> {
       _error = null;
     });
     try {
-      if (_deleting) {
-        await widget.service.deleteUser(widget.user.id);
-      } else {
-        await widget.service.resetPassword(widget.user.id, _text.text);
-      }
-      if (mounted) {
-        Navigator.pop(context, true);
-      }
+      await widget.service.deleteUser(widget.user.id);
+      if (mounted) Navigator.pop(context, true);
     } on AdminException catch (e) {
       if (mounted) {
         setState(() {
@@ -179,7 +172,7 @@ class _UserActionDialogState extends State<_UserActionDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E1E),
-        title: Text(_deleting ? 'Supprimer $_name ?' : 'Mot de passe de $_name',
+        title: Text('Supprimer $_name ?',
             style: const TextStyle(color: Colors.white)),
         content: SingleChildScrollView(
           child: Column(
@@ -187,12 +180,9 @@ class _UserActionDialogState extends State<_UserActionDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _deleting
-                    ? 'Ses playlists, ses likes et son historique seront '
-                        "effacés du serveur pour toujours. La musique, elle, "
-                        'reste. Tape « $_name » pour confirmer.'
-                    : 'Choisis un mot de passe provisoire et transmets-le à '
-                        '$_name. Ses appareils devront se reconnecter.',
+                'Ses playlists, ses likes et son historique seront effacés du '
+                'serveur pour toujours. La musique, elle, reste. Tape '
+                '« $_name » pour confirmer.',
                 style: const TextStyle(color: Colors.white70),
               ),
               const SizedBox(height: 12),
@@ -203,9 +193,7 @@ class _UserActionDialogState extends State<_UserActionDialog> {
                 enableSuggestions: false,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
-                  labelText: _deleting
-                      ? 'Nom du compte'
-                      : 'Nouveau mot de passe (8 caractères minimum)',
+                  labelText: 'Nom du compte',
                   errorText: _error,
                   errorMaxLines: 3,
                 ),
@@ -222,13 +210,8 @@ class _UserActionDialogState extends State<_UserActionDialog> {
           ),
           TextButton(
             onPressed: _busy || !_ready ? null : _confirm,
-            style: TextButton.styleFrom(
-                foregroundColor: _deleting ? Colors.redAccent : adminGreen),
-            child: Text(_busy
-                ? 'Un instant…'
-                : _deleting
-                    ? 'Supprimer'
-                    : 'Changer'),
+            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+            child: Text(_busy ? 'Un instant…' : 'Supprimer'),
           ),
         ],
       );

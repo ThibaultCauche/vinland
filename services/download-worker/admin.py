@@ -18,6 +18,7 @@ import time
 import urllib.error
 from pathlib import Path
 
+import batches
 import deletion
 import invitations
 import navidrome_auth
@@ -123,24 +124,13 @@ def _editable_user(user_id: str, token: str) -> dict:
     return user
 
 
-def reset_password(user_id: str, password: str, by: str) -> None:
-    low, high = invitations.MIN_PASSWORD_LENGTH, invitations.MAX_PASSWORD_LENGTH
-    if not low <= len(password) <= high:
-        raise AdminError(400, "bad_password", f"{low} caracteres minimum")
-    token = _login()
-    user = _editable_user(user_id, token)
-    _call("PUT", f"/api/user/{user_id}", token, {**user, "password": password})
-    # Sans ca, l'ancien mot de passe ouvrirait encore les services 5 minutes.
-    navidrome_auth.clear_cache()
-    print(f"ADMIN: mot de passe de {user['userName']} change par {by}")
-
-
 def delete_user(user_id: str, by: str) -> None:
     token = _login()
     user = _editable_user(user_id, token)
     _call("DELETE", f"/api/user/{user_id}", token)
     navidrome_auth.clear_cache()
     stats.forget_user(user["userName"])
+    batches.cancel(user["userName"].lower())
     print(f"ADMIN: compte {user['userName']} supprime par {by}")
 
 

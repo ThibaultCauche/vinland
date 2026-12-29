@@ -119,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: () =>
                       Navigator.of(context).push(InvitationScreen.route()),
                   icon: const Icon(Icons.person_add, size: 18),
-                  label: const Text("J'ai une invitation"),
+                  label: const Text("J'ai reçu un lien"),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: const BorderSide(color: Colors.white24),
@@ -130,7 +130,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  "Pas encore de compte ? Demande un lien d'invitation à la "
+                  "Pas encore de compte, ou mot de passe oublié ? Demande un lien à la "
                   'personne qui gère le serveur.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white38, fontSize: 12),

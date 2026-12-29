@@ -12,10 +12,13 @@ import '../widgets/bottom_bar_reserve.dart';
 
 const _green = Color(0xFF1DB954);
 
-/// Admin du serveur : creer un lien d'invitation, l'envoyer, et annuler ceux
-/// qui n'ont pas encore servi.
+/// Admin du serveur : creer un lien d'invitation ou de nouveau mot de passe,
+/// l'envoyer, et annuler ceux qui n'ont pas encore servi.
 class InvitePeopleScreen extends StatefulWidget {
-  const InvitePeopleScreen({super.key, this.service});
+  const InvitePeopleScreen({super.key, this.service, this.resetFor});
+
+  /// Cree tout de suite un lien de nouveau mot de passe pour ce compte.
+  final String? resetFor;
 
   final InvitationService? service;
 
@@ -28,13 +31,21 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
   final _label = TextEditingController();
   List<PendingInvitation> _pending = const [];
   String? _link;
+
+  /// Compte du lien affiche, si c'est un lien de nouveau mot de passe.
+  String? _linkResetFor;
   String? _error;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _run(() async {});
+    final resetFor = widget.resetFor;
+    if (resetFor == null) {
+      _run(() async {});
+    } else {
+      _createReset(context.read<AppState>().serverUrl, resetFor);
+    }
   }
 
   @override
@@ -64,7 +75,49 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
     _run(() async {
       _link = await _service.create(
           serverUrl: serverUrl, label: _label.text.trim());
+      _linkResetFor = null;
       _label.clear();
+    });
+  }
+
+  /// Mot de passe oublie : choisir le compte, puis envoyer le lien.
+  Future<void> _resetPassword() async {
+    final serverUrl = context.read<AppState>().serverUrl;
+    if (serverUrl == null) return;
+    var accounts = const <String>[];
+    await _run(() async => accounts = await _service.accounts());
+    if (!mounted || _error != null) return;
+    if (accounts.isEmpty) {
+      setState(() => _error = "Il n'y a pas encore d'autre compte.");
+      return;
+    }
+    final username = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('Pour quel compte ?',
+            style: TextStyle(color: Colors.white)),
+        children: [
+          for (final name in accounts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, name),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(name, style: const TextStyle(color: Colors.white)),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (username != null) await _createReset(serverUrl, username);
+  }
+
+  Future<void> _createReset(String? serverUrl, String username) async {
+    if (serverUrl == null) return;
+    await _run(() async {
+      _link = await _service.createPasswordReset(
+          serverUrl: serverUrl, username: username);
+      _linkResetFor = username;
     });
   }
 
@@ -75,8 +128,11 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
   }
 
   void _share() => SharePlus.instance.share(ShareParams(
-      text: 'Rejoins-moi sur Vinland pour écouter ma musique. Ce lien est '
-          'personnel et marche une seule fois :\n$_link'));
+      text: _linkResetFor == null
+          ? 'Rejoins-moi sur Vinland pour écouter ma musique. Ce lien est '
+              'personnel et marche une seule fois :\n$_link'
+          : 'Voici ton lien pour choisir un nouveau mot de passe Vinland. Il '
+              'marche une seule fois :\n$_link'));
 
   @override
   Widget build(BuildContext context) {
@@ -131,6 +187,11 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
               ),
               child: Text(_busy ? 'Un instant…' : 'Créer un lien'),
             ),
+            TextButton(
+              onPressed: _busy ? null : _resetPassword,
+              child: const Text('Quelqu\'un a oublié son mot de passe',
+                  style: TextStyle(color: _green)),
+            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -148,7 +209,12 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
               for (final i in _pending)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(i.label.isEmpty ? 'Invitation' : i.label,
+                  title: Text(
+                      i.username != null
+                          ? 'Mot de passe de ${i.username}'
+                          : i.label.isEmpty
+                              ? 'Invitation'
+                              : i.label,
                       style: const TextStyle(color: Colors.white)),
                   subtitle: Text(
                       "Valable jusqu'au "
@@ -179,6 +245,13 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+                _linkResetFor == null
+                    ? 'Invitation'
+                    : 'Nouveau mot de passe pour $_linkResetFor',
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
             SelectableText(_link!,
                 style: const TextStyle(color: Colors.white, fontSize: 13)),
             const SizedBox(height: 8),

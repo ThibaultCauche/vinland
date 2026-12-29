@@ -60,8 +60,21 @@ class _AdminDownloadsTabState extends State<AdminDownloadsTab> {
         return [
           AdminStatGrid(children: [
             AdminStat(label: 'En cours', value: '${data.active.length}'),
+            AdminStat(
+                label: 'En file d\'attente', value: formatCount(data.waiting)),
             AdminStat(label: 'Échecs récents', value: '${failed.length}'),
           ]),
+          if (data.paused != null)
+            AdminCard(
+              child: Text(
+                data.paused == 'disk_full'
+                    ? "File d'attente en pause : le disque du NAS est presque "
+                        'plein.'
+                    : "File d'attente en pause : trop d'échecs de suite. Elle "
+                        "reprend seule d'ici une demi-heure.",
+                style: const TextStyle(color: Colors.orangeAccent),
+              ),
+            ),
           if (data.active.isNotEmpty)
             AdminCard(
               title: 'En cours',

@@ -54,7 +54,7 @@ void main() {
   test('un refus donne un message clair', () async {
     Future<String> messageOf(int status, Object? body) async {
       try {
-        await service(status, body).invitedBy(_code);
+        await service(status, body).info(_code);
       } on InvitationException catch (e) {
         return e.message;
       }

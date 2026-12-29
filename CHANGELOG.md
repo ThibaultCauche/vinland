@@ -14,8 +14,8 @@ commit.
   jour et par heure, titres et artistes les plus écoutés, activité de chaque
   compte et ce qu'il écoute, demandes de titres avec relance des échecs, état
   des services et du disque.
-- Espace admin : changer un mot de passe oublié, supprimer un compte, et
-  afficher une annonce en haut de l'accueil de tout le monde.
+- Espace admin : envoyer un lien de nouveau mot de passe, supprimer un
+  compte, et afficher une annonce en haut de l'accueil de tout le monde.
 - L'app prévient chaque personne que l'administrateur voit ses écoutes, et
   n'envoie rien avant.
 - Inviter quelqu'un : Paramètres > « Inviter quelqu'un » (compte admin) crée
@@ -30,6 +30,15 @@ commit.
   leur place, sur téléphone et PC. Dès qu'ils arrivent sur le NAS, ils la
   reprennent tout seuls.
 - La liste des titres manquants suit le compte sur tous ses appareils.
+- « Tout télécharger » pour les titres manquants, proposé dès la fin d'un
+  import. Le NAS s'en occupe un par un, même app fermée, et signale ceux
+  qu'il ne trouve pas.
+- Super-likes : appui long sur le cœur (ou menu du titre). Ils restent sur
+  le téléphone pour écouter sans réseau, sans télécharger tous les likes,
+  sont les mêmes sur tous les appareils et ont leur filtre dans « Titres
+  likés ».
+- Mot de passe oublié : un admin envoie un lien pour en choisir un nouveau.
+  « Changer mon mot de passe » dans les paramètres.
 - Publier une version depuis un téléphone : bouton « Run workflow » de
   « Publier une version », dans l'onglet Actions de GitHub.
 - NAS : outil de mise à jour automatique des services depuis GitHub, avec
@@ -40,6 +49,8 @@ commit.
 - Sur téléphone, une playlist s'affiche dans son ordre, plus dans celui de
   la bibliothèque.
 - Importer des titres likés garde leur ordre d'origine.
+- Après un super-like, l'appui suivant sur le cœur ne faisait rien.
+- NAS : deux téléchargements en même temps ne mélangent plus leurs fichiers.
 - NAS : la mesure du volume à chaque téléchargement, déjà installée sur le
   NAS, manquait dans le code de `main`.
 - NAS : l'outil de mise à jour automatique marche aussi dans un dossier

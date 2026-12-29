@@ -163,7 +163,13 @@ class AdminDownload {
 
 typedef AdminDownloads = ({
   List<AdminDownload> active,
-  List<AdminDownload> recent
+  List<AdminDownload> recent,
+
+  /// Titres des telechargements en serie pas encore commences.
+  int waiting,
+
+  /// Pourquoi ces series n'avancent pas (voir batches.py), null sinon.
+  String? paused,
 });
 
 typedef AdminLibrary = ({int songs, int albums, int artists, int bytes});
@@ -268,7 +274,6 @@ class AdminService {
           "Navidrome n'a pas répondu au NAS. Réessaie dans un instant.",
         'unknown_user' => "Ce compte n'existe plus.",
         'is_admin' => 'Un compte administrateur ne se modifie pas ici.',
-        'bad_password' => 'Mot de passe : entre 8 et 128 caractères.',
         'bad_announcement' => 'Écris un message de 500 caractères maximum.',
         'scan_failed' => "Navidrome n'a pas pu lancer l'analyse.",
         _ => switch (status) {
@@ -291,10 +296,6 @@ class AdminService {
       AdminUserActivity.fromJson(
           await _call('GET', '/admin/users/$userId/activity?days=$days'));
 
-  Future<void> resetPassword(String userId, String password) =>
-      _call('POST', '/admin/users/$userId/password',
-          body: {'password': password});
-
   Future<void> deleteUser(String userId) =>
       _call('DELETE', '/admin/users/$userId');
 
@@ -304,6 +305,8 @@ class AdminService {
       active: [
         for (final d in _maps(data['active'])) AdminDownload.fromJson(d)
       ],
+      waiting: _int((data['batches'] as Map?)?['waiting']),
+      paused: (data['batches'] as Map?)?['paused'] as String?,
       recent: [
         for (final d in _maps(data['recent'])) AdminDownload.fromJson(d)
       ],

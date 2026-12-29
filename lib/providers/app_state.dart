@@ -758,13 +758,16 @@ class AppState extends ChangeNotifier
   bool _lastSyncEmpty = false;
   bool get lastSyncEmpty => _lastSyncEmpty;
 
-  Future<void> _performSync() async {
+  /// [forceFull] : beaucoup de titres viennent d'arriver, relire toute la
+  /// bibliotheque sans attendre les 6 h.
+  Future<void> _performSync({bool forceFull = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final lastFullMs = prefs.getInt(_keyLastFullSyncAt);
     final lastFull = lastFullMs != null
         ? DateTime.fromMillisecondsSinceEpoch(lastFullMs)
         : null;
-    final needsFullSync = _music.navidromeTracks.isEmpty ||
+    final needsFullSync = forceFull ||
+        _music.navidromeTracks.isEmpty ||
         lastFull == null ||
         DateTime.now().difference(lastFull) > _fullSyncInterval;
     debugPrint('PERFORM SYNC: needsFullSync=$needsFullSync '
@@ -796,8 +799,9 @@ class AppState extends ChangeNotifier
       _frozenLikedTracks = null;
       _notify();
     }
-    // Albums/playlists telecharges : leurs nouveaux titres aussi.
-    unawaited(_refreshOfflineCollections());
+    // Super-likes des autres appareils d'abord, puis les nouveaux titres des
+    // collections telechargees.
+    unawaited(_refreshSuperLikes().whenComplete(_refreshOfflineCollections));
     unawaited(_refreshMissingTracks());
   }
 
@@ -1007,7 +1011,9 @@ class AppState extends ChangeNotifier
   }
 
   Future<void> toggleLike(String trackId) async {
+    final wasSuper = _findTrackById(trackId)?.superLiked ?? false;
     await _music.toggleLike(trackId);
+    if (wasSuper) await _dropSuperLikeDownloads([trackId]);
     if (_autoDownloadLikes) {
       final track = _findTrackById(trackId);
       if (track != null && track.isLiked) {
@@ -1019,13 +1025,40 @@ class AppState extends ChangeNotifier
 
   Future<void> toggleSuperLike(String trackId) async {
     await _music.toggleSuperLike(trackId);
-    if (_autoDownloadLikes) {
-      final track = _findTrackById(trackId);
-      if (track != null && track.isLiked) {
-        unawaited(downloadTrackOffline(track));
-      }
+    final track = _findTrackById(trackId);
+    if (track == null) return;
+    final keep = isCollectionOffline(OfflineCollection.superLiked);
+    if (track.superLiked) {
+      if (keep || _autoDownloadLikes) unawaited(downloadTrackOffline(track));
+      showAppMessage(keep
+          ? 'Super-like : « ${track.title} » reste sur cet appareil'
+          : 'Super-like : « ${track.title} »');
+    } else {
+      await _dropSuperLikeDownloads([trackId]);
+      showAppMessage('Super-like retiré, le titre reste liké');
     }
     _notify();
+  }
+
+  List<Track> get superLikedTracks => _music.superLikedTracks;
+
+  /// Garder ou non les super-likes sur cet appareil (reglage).
+  Future<void> setKeepSuperLikesOffline(bool value) async {
+    _music.setOfflineCollection(OfflineCollection.superLiked, value);
+    _notify();
+    if (value) await _refreshOfflineCollections();
+  }
+
+  /// Plus super-likes : leur telechargement part aussi, sauf si autre chose
+  /// (album, playlist, tous les likes) le garde.
+  Future<void> _dropSuperLikeDownloads(Iterable<String> trackIds) async {
+    if (!isCollectionOffline(OfflineCollection.superLiked)) return;
+    if (_autoDownloadLikes) return;
+    final needed = _offlineTrackIds();
+    final drop = trackIds.where((id) => !needed.contains(id)).toSet();
+    if (drop.isEmpty) return;
+    await _music
+        .removeDownloads(allTracks.where((t) => drop.contains(t.id)).toList());
   }
 
   void setSearchQuery(String query) {
@@ -1158,6 +1191,28 @@ class AppState extends ChangeNotifier
     final found = await _music.adoptFoundMissingTracks();
     if (found > 0) _notify();
     return found;
+  }
+
+  Future<void> _refreshSuperLikes() async {
+    await _music.syncSuperLikes();
+    final dropped = _music.droppedSuperLikes.toList();
+    _music.droppedSuperLikes.clear();
+    if (dropped.isNotEmpty) await _dropSuperLikeDownloads(dropped);
+    _notify();
+  }
+
+  /// Des titres manquants viennent d'etre telecharges par le NAS (voir
+  /// MissingBatchPanel) : les faire entrer dans la bibliotheque, puis les
+  /// remettre a leur place.
+  Future<void> collectDownloadedMissing(int arrived) async {
+    if (_isSyncing) return; // la synchro en cours s'en charge
+    if (arrived > 40) {
+      await _performSync(forceFull: true);
+    } else {
+      await _music.syncRecentlyAdded(albumCount: arrived + 5);
+    }
+    await adoptFoundMissingTracks();
+    _notify();
   }
 
   /// Titres manquants : ceux des autres appareils, puis ceux qui viennent
@@ -1428,6 +1483,10 @@ class AppState extends ChangeNotifier
     _notify();
     return ok;
   }
+
+  /// Voir NavidromeService.changePassword.
+  Future<PasswordChange> changePassword(String current, String password) =>
+      _navidrome.changePassword(current, password);
 
   Future<void> syncNavidrome() async {
     await _performSync();
@@ -1727,15 +1786,21 @@ class AppState extends ChangeNotifier
   /// qu'une autre collection telechargee contient encore.
   Future<void> removeCollection(String key, List<Track> tracks) async {
     _music.setOfflineCollection(key, false);
-    final stillNeeded = <String>{
-      for (final other in _music.offlineCollections)
-        ..._collectionTrackIds(other),
-    };
+    final stillNeeded = _offlineTrackIds();
     await removeDownloads(
         tracks.where((t) => !stillNeeded.contains(t.id)).toList());
   }
 
+  /// Titres de toutes les collections gardees sur cet appareil.
+  Set<String> _offlineTrackIds() => {
+        for (final key in _music.offlineCollections)
+          ..._collectionTrackIds(key),
+      };
+
   Iterable<String> _collectionTrackIds(String key) {
+    if (key == OfflineCollection.superLiked) {
+      return superLikedTracks.map((t) => t.id);
+    }
     if (key == OfflineCollection.liked) {
       return likedTracks.where((t) => !t.isPlaceholder).map((t) => t.id);
     }

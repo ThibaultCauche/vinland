@@ -4,12 +4,17 @@ import '../domain/missing_tracks.dart';
 import '../providers/app_state.dart';
 import '../models/track.dart';
 import '../services/download_worker_service.dart';
+import '../services/missing_batch_service.dart';
 import '../widgets/download_button.dart';
+import '../widgets/missing_batch_panel.dart';
 import '../widgets/track_tile.dart';
 import '../widgets/bottom_bar_reserve.dart';
 
 class MissingTracksScreen extends StatefulWidget {
-  const MissingTracksScreen({super.key});
+  const MissingTracksScreen({super.key, this.onClose});
+
+  /// Retour en arriere ; par defaut, ferme la page empilee sur l'accueil.
+  final VoidCallback? onClose;
 
   @override
   State<MissingTracksScreen> createState() => _MissingTracksScreenState();
@@ -21,6 +26,9 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
   /// Titres en cours de telechargement, avec leur avancement (null : en
   /// attente ou en recherche).
   final Map<Map<String, dynamic>, double?> _downloading = {};
+
+  /// Telechargement de toute la liste par le NAS.
+  MissingBatch _batch = const MissingBatch();
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -171,6 +179,7 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
     return Consumer<AppState>(
       builder: (context, state, child) {
         final missing = state.missingTracks;
+        final close = widget.onClose ?? state.popOverlay;
 
         return Scaffold(
           backgroundColor: Colors.transparent,
@@ -179,7 +188,7 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
             elevation: 0,
             leading: IconButton(
               icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () => state.popOverlay(),
+              onPressed: close,
             ),
             title: const Text('Titres manquants',
                 style: TextStyle(color: Colors.white)),
@@ -188,108 +197,116 @@ class _MissingTracksScreenState extends State<MissingTracksScreen> {
                 TextButton(
                   onPressed: () {
                     state.clearMissingTracks();
-                    state.popOverlay();
+                    close();
                   },
                   child: const Text('Effacer',
                       style: TextStyle(color: Colors.red)),
                 ),
             ],
           ),
-          body: missing.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Aucun titre manquant',
-                    style: TextStyle(color: Colors.white38),
-                  ),
-                )
-              : ListView.builder(
-                  padding: EdgeInsets.fromLTRB(
-                      16, 16, 16, bottomBarReserve(context)),
-                  itemCount: missing.length,
-                  itemBuilder: (context, index) {
-                    final track = missing[index];
-                    final isDownloading = _downloading.containsKey(track);
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E1E1E),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: Colors.orange.withValues(alpha: 0.2)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
+          body: Column(children: [
+            MissingBatchPanel(onChanged: (b) => setState(() => _batch = b)),
+            Expanded(
+                child: missing.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Aucun titre manquant',
+                          style: TextStyle(color: Colors.white38),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: EdgeInsets.fromLTRB(
+                            16, 16, 16, bottomBarReserve(context)),
+                        itemCount: missing.length,
+                        itemBuilder: (context, index) {
+                          final track = missing[index];
+                          final isDownloading = _downloading.containsKey(track);
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: Colors.orange.withValues(alpha: 0.1),
-                              shape: BoxShape.circle,
+                              color: const Color(0xFF1E1E1E),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: Colors.orange.withValues(alpha: 0.2)),
                             ),
-                            child: const Icon(
-                              Icons.music_note,
-                              color: Colors.orange,
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            child: Row(
                               children: [
-                                Text(
-                                  track['title'] ?? '',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: Colors.orange.withValues(alpha: 0.1),
+                                    shape: BoxShape.circle,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  child: const Icon(
+                                    Icons.music_note,
+                                    color: Colors.orange,
+                                    size: 20,
+                                  ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${track['artist'] ?? ''} • ${track['album'] ?? ''}',
-                                  style: const TextStyle(
-                                      color: Colors.white54, fontSize: 12),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        track['title'] ?? '',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _batch.hasFailed(track)
+                                            ? '${track['artist'] ?? ''} • introuvable, essaie la loupe'
+                                            : '${track['artist'] ?? ''} • ${track['album'] ?? ''}',
+                                        style: const TextStyle(
+                                            color: Colors.white54,
+                                            fontSize: 12),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                                if (isDownloading)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8),
+                                    child: DownloadStateIcon(
+                                      state: DownloadUiState.progress(
+                                          _downloading[track]),
+                                      showDownloadButton: false,
+                                      onDownloadTap: () {},
+                                      size: 20,
+                                    ),
+                                  )
+                                else ...[
+                                  IconButton(
+                                    icon: const Icon(Icons.search,
+                                        color: Colors.white54, size: 20),
+                                    tooltip: 'Associer manuellement',
+                                    onPressed: () => _associateManually(track),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.cloud_download,
+                                        color: Colors.white54, size: 20),
+                                    tooltip: 'Télécharger automatiquement',
+                                    onPressed: () => _autoDownload(track),
+                                  ),
+                                ],
                               ],
                             ),
-                          ),
-                          if (isDownloading)
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              child: DownloadStateIcon(
-                                state: DownloadUiState.progress(
-                                    _downloading[track]),
-                                showDownloadButton: false,
-                                onDownloadTap: () {},
-                                size: 20,
-                              ),
-                            )
-                          else ...[
-                            IconButton(
-                              icon: const Icon(Icons.search,
-                                  color: Colors.white54, size: 20),
-                              tooltip: 'Associer manuellement',
-                              onPressed: () => _associateManually(track),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.cloud_download,
-                                  color: Colors.white54, size: 20),
-                              tooltip: 'Télécharger automatiquement',
-                              onPressed: () => _autoDownload(track),
-                            ),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                          );
+                        },
+                      )),
+          ]),
         );
       },
     );

@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from typing import ClassVar
 
+import batches
 import navidrome_auth
 import navidrome_fake
 import pytest
@@ -126,7 +127,6 @@ ADMIN_ROUTES = [
     ("GET", "/admin/overview"),
     ("GET", "/admin/users"),
     ("GET", "/admin/users/u2/activity"),
-    ("POST", "/admin/users/u2/password"),
     ("DELETE", "/admin/users/u2"),
     ("GET", "/admin/downloads"),
     ("GET", "/admin/server"),
@@ -229,14 +229,6 @@ def test_parcourir_l_espace_admin_ne_reconnecte_pas_a_chaque_page(call, monkeypa
     assert _Navidrome.logins == 1
 
 
-def test_changer_un_mot_de_passe(call):
-    path = "/admin/users/u2/password"
-    assert call("POST", path, {"password": "court"})[0] == 400
-    assert call("POST", path, {"password": "motdepasse"})[0] == 200
-    assert _Navidrome.users["u2"]["password"] == "motdepasse"
-    assert _Navidrome.users["u2"]["userName"] == "Bob"
-
-
 def test_supprimer_un_compte_efface_ses_totaux(call):
     call("POST", "/plays", {"plays": [_play()]}, BOB)
     assert call("DELETE", "/admin/users/u2")[0] == 200
@@ -247,9 +239,7 @@ def test_supprimer_un_compte_efface_ses_totaux(call):
 
 def test_un_compte_admin_est_intouchable(call):
     assert call("DELETE", "/admin/users/u1")[0] == 403
-    status, _ = call("POST", "/admin/users/u1/password", {"password": "motdepasse"})
-    assert status == 403
-    assert "password" not in _Navidrome.users["u1"]
+    assert "u1" in _Navidrome.users
 
 
 def test_compte_inconnu(call):
@@ -282,6 +272,31 @@ def test_une_annonce_est_vue_par_tous_puis_retiree(call):
     assert seen["text"] == "Coupure à 22 h"
     assert call("DELETE", "/admin/announcement")[0] == 200
     assert call("GET", "/announcement", headers=BOB)[1] == {"announcement": None}
+
+
+def test_une_serie_est_comptee_et_s_arrete_avec_le_compte(call, monkeypatch):
+    monkeypatch.setattr(batches, "_batches", None)
+    tracks = [{"artist": "Air", "title": t} for t in ("La femme", "Alpha")]
+    assert call("POST", "/batches", {"tracks": tracks}, BOB)[0] == 202
+    # Renvoyer la meme liste ne compte pas deux fois.
+    call("POST", "/batches", {"tracks": tracks}, BOB)
+    assert stats.per_user(1)["bob"]["downloads"] == 2
+    waiting = call("GET", "/admin/downloads")[1]["batches"]
+    assert waiting == {"waiting": 2, "paused": None}
+    call("DELETE", "/admin/users/u2")
+    assert call("GET", "/admin/downloads")[1]["batches"]["waiting"] == 0
+
+
+def test_un_titre_de_serie_rate_apparait_dans_les_demandes(call, monkeypatch):
+    def fail(job_id, *_):
+        server._jobs[job_id].update(status="failed", error="introuvable")
+
+    monkeypatch.setattr(server, "_run_job", fail)
+    monkeypatch.setattr(server, "_jobs", {})
+    monkeypatch.setattr(server, "_resolve_song_id", lambda *_: None)
+    assert server._download_for_batch("Air", "Alpha", None) is False
+    [failed] = call("GET", "/admin/downloads")[1]["recent"]
+    assert (failed["title"], failed["error"]) == ("Alpha", "introuvable")
 
 
 def test_un_telechargement_rate_reste_visible_sans_le_nom_du_demandeur(

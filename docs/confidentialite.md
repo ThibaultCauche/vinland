@@ -53,7 +53,8 @@ NAS, sont effacés après 400 jours, et disparaissent avec le compte. L'heure
 n'est comptée que pour tout le serveur ensemble, sans nom. Les réglages de
 partage avec les amis n'y changent rien.
 
-Il peut aussi changer un mot de passe oublié, mais jamais lire l'ancien.
+Il peut aussi envoyer un lien pour refaire un mot de passe oublié, mais ne
+voit jamais ni l'ancien ni le nouveau.
 Comme tout administrateur de Navidrome, il peut enfin voir les playlists.
 
 ## Hors de Vinland

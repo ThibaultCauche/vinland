@@ -31,10 +31,10 @@ class Track {
   /// cache d'images, independante du jeton (voir coverImageProvider).
   String? get coverArtId => SubsonicRefs.coverIdOf(_coverRef);
   bool isLiked;
-  // Variante visuelle du like (coeur double), purement locale -- pas
-  // d'equivalent cote Navidrome/Subsonic, contrairement a isLiked qui se
-  // synchronise via star.view. Implique isLiked (voir MusicService.
-  // toggleSuperLike) : un titre super-like est toujours aussi like.
+  // Un cran au-dessus du like (coeur double) : titre a garder sur
+  // l'appareil. Pas d'equivalent cote Navidrome, la liste est donc gardee
+  // sur le compte par MusicService.syncSuperLikes. Implique isLiked : un
+  // titre super-like est toujours aussi like.
   bool superLiked;
   int playCount;
   DateTime? lastPlayed;

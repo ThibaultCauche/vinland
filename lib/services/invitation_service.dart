@@ -33,19 +33,28 @@ class PendingInvitation {
     required this.id,
     required this.label,
     required this.expiresAt,
+    this.username,
   });
 
   final String id;
   final String label;
   final DateTime expiresAt;
 
+  /// Compte concerne, pour un lien de nouveau mot de passe.
+  final String? username;
+
   factory PendingInvitation.fromJson(Map<String, dynamic> json) =>
       PendingInvitation(
         id: json['id'].toString(),
         label: (json['label'] ?? '').toString(),
         expiresAt: _date(json['expires_at']),
+        username: json['username']?.toString(),
       );
 }
+
+/// Ce que permet un lien : creer un compte, ou choisir un nouveau mot de
+/// passe pour [resetFor] s'il n'est pas null.
+typedef InviteInfo = ({String invitedBy, String? resetFor});
 
 /// Compte tout juste cree : ce qu'il faut pour s'y connecter.
 typedef CreatedAccount = ({String serverUrl, String username});
@@ -122,9 +131,13 @@ class InvitationService {
           "Trop d'invitations en attente : annules-en une pour continuer.",
         'bad_server_url' =>
           "L'adresse de ton serveur ne peut pas être partagée.",
+        'admin_account' =>
+          "Le mot de passe d'un administrateur se change dans l'app ou sur "
+              'Navidrome.',
+        'unknown_user' => "Ce compte n'existe plus.",
         'not_admin' ||
         'not_configured' =>
-          'Le serveur ne peut pas créer de compte : son compte Navidrome '
+          'Le serveur ne peut pas gérer les comptes : son compte Navidrome '
               "n'est pas administrateur.",
         _ => switch (status) {
             401 || 403 => 'Réservé aux administrateurs du serveur.',
@@ -144,6 +157,25 @@ class InvitationService {
     return linkFor(data['code'].toString());
   }
 
+  /// Comptes dont le mot de passe peut etre refait par un lien (pas les
+  /// admins).
+  Future<List<String>> accounts() async => [
+        for (final name in (await _call('GET', '/accounts',
+                authenticated: true))['accounts'] as List? ??
+            const [])
+          '$name',
+      ];
+
+  /// Lien pour choisir un nouveau mot de passe, a envoyer comme une
+  /// invitation.
+  Future<String> createPasswordReset(
+      {required String serverUrl, required String username}) async {
+    final data = await _call('POST', '/password-resets',
+        authenticated: true,
+        body: {'server_url': serverUrl, 'username': username});
+    return linkFor(data['code'].toString());
+  }
+
   Future<List<PendingInvitation>> pending() async {
     final data = await _call('GET', '/invitations', authenticated: true);
     return [
@@ -157,10 +189,17 @@ class InvitationService {
 
   // --- Invite --------------------------------------------------------------
 
-  /// Nom de la personne qui invite. Verifie aussi que le lien est valable.
-  Future<String> invitedBy(String code) async =>
-      (await _call('GET', '/invite/$code/info'))['invited_by'].toString();
+  /// Verifie que le lien est valable et dit a quoi il sert.
+  Future<InviteInfo> info(String code) async {
+    final data = await _call('GET', '/invite/$code/info');
+    return (
+      invitedBy: data['invited_by'].toString(),
+      resetFor: data['username']?.toString(),
+    );
+  }
 
+  /// Cree le compte, ou change le mot de passe si c'est un lien pour ca
+  /// ([username] est alors ignore par le serveur).
   Future<CreatedAccount> accept(
       {required String code,
       required String username,
