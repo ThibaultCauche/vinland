@@ -205,6 +205,20 @@ Un code sert une fois et expire au bout de 7 jours. Seule son empreinte
 SHA-256 est gardée, dans `<MUSIC_DIR>/.vinland/invitations.json`, et il est
 masqué dans les journaux.
 
+## Espace admin
+
+Routes `/admin/*` (compte admin de Navidrome seulement) : `admin.py` pour les
+comptes, l'état du serveur et l'annonce, `stats.py` pour les écoutes,
+`polls.py` pour les sondages. La
+liste est en tête de `server.py`. Rien à régler, mêmes identifiants que les
+invitations.
+
+L'app envoie les écoutes de chaque compte (`POST /plays`). Elles sont gardées
+en totaux par jour dans `<MUSIC_DIR>/.vinland/stats.db`, 400 jours au plus.
+Les sondages sont dans `<MUSIC_DIR>/.vinland/polls.db` : une réponse par compte
+(`GET /polls`, `POST /polls/<id>/answer`), que seul un admin peut lire.
+Un compte admin ne peut être ni supprimé ni modifié par ces routes.
+
 ## Téléchargements en série (titres manquants)
 
 `batches.py` télécharge toute la liste d'un compte, un titre à la fois

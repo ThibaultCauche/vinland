@@ -78,6 +78,8 @@ sont **ni construits ni testés** (voir le README).
 | `DeezerPlaylistImport` | Lit une playlist publique Deezer par son lien. |
 | `ImportMatcher` | Retrouve un titre importé dans la bibliothèque. |
 | `InvitationService` | Liens d'invitation et création de compte. |
+| `AdminService` | Espace admin : statistiques, comptes, demandes, état du serveur, annonce, sondages. |
+| `PlayReporter` | Envoie les écoutes aux compteurs de l'espace admin, une fois l'avis lu. |
 | `UpdateCheckService`, `SelfUpdaterService`, `AndroidUpdaterService` | Détection et installation des nouvelles versions publiées sur GitHub. |
 | `FeedbackService` | Envoie un retour utilisateur sur Discord. |
 | `DeepLinkService` | Liens `vinland://track/<id>` (et `album`, `playlist`) ouverts depuis une autre app. |

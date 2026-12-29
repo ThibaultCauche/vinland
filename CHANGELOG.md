@@ -10,6 +10,18 @@ commit.
 ## [Non publié]
 
 ### Ajouté
+- Espace admin : Paramètres > « Espace admin » (compte admin). Écoutes par
+  jour et par heure, titres et artistes les plus écoutés, activité de chaque
+  compte et ce qu'il écoute, demandes de titres avec relance des échecs, état
+  des services et du disque.
+- Espace admin : envoyer un lien de nouveau mot de passe, supprimer un
+  compte, et afficher une annonce en haut de l'accueil de tout le monde.
+- Sondages : l'administrateur pose une question depuis l'espace admin, avec
+  des réponses au choix (une seule ou plusieurs), une réponse écrite, ou les
+  deux. Elle s'affiche en haut de l'accueil de chacun jusqu'à sa réponse, et
+  l'onglet « Messages » montre les résultats.
+- L'app prévient chaque personne que l'administrateur voit ses écoutes, et
+  n'envoie rien avant.
 - Inviter quelqu'un : Paramètres > « Inviter quelqu'un » (compte admin) crée
   un lien personnel, valable une fois et 7 jours. La personne choisit son
   nom et son mot de passe, dans l'app ou sur la page du lien, et son compte

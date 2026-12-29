@@ -491,8 +491,12 @@ class AppState extends ChangeNotifier
     _theme.updateCoverColor(displayTrack?.coverPath);
   }
 
+  /// Compte les ecoutes pour l'espace admin (voir PlayReporter).
+  VoidCallback? onTrackPlayed;
+
   /// Un titre vient de demarrer localement (voir PlayerController).
   void _onTrackStarted(Track track) {
+    onTrackPlayed?.call();
     _syncNowPlayingMirror();
     // Couleur (et image) des pochettes suivantes preparees d'avance.
     _theme.prefetchCoverColors(queue.take(2).map((t) => t.coverPath));

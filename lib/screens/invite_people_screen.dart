@@ -15,7 +15,10 @@ const _green = Color(0xFF1DB954);
 /// Admin du serveur : creer un lien d'invitation ou de nouveau mot de passe,
 /// l'envoyer, et annuler ceux qui n'ont pas encore servi.
 class InvitePeopleScreen extends StatefulWidget {
-  const InvitePeopleScreen({super.key, this.service});
+  const InvitePeopleScreen({super.key, this.service, this.resetFor});
+
+  /// Cree tout de suite un lien de nouveau mot de passe pour ce compte.
+  final String? resetFor;
 
   final InvitationService? service;
 
@@ -37,7 +40,12 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
   @override
   void initState() {
     super.initState();
-    _run(() async {});
+    final resetFor = widget.resetFor;
+    if (resetFor == null) {
+      _run(() async {});
+    } else {
+      _createReset(context.read<AppState>().serverUrl, resetFor);
+    }
   }
 
   @override
@@ -101,7 +109,11 @@ class _InvitePeopleScreenState extends State<InvitePeopleScreen> {
         ],
       ),
     );
-    if (username == null) return;
+    if (username != null) await _createReset(serverUrl, username);
+  }
+
+  Future<void> _createReset(String? serverUrl, String username) async {
+    if (serverUrl == null) return;
     await _run(() async {
       _link = await _service.createPasswordReset(
           serverUrl: serverUrl, username: username);

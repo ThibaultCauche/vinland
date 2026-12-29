@@ -127,6 +127,13 @@ def status(owner: str) -> dict:
         return _view(_load().get(owner))
 
 
+def waiting() -> dict:
+    """Titres encore a telecharger, tous comptes confondus (espace admin)."""
+    with _lock:
+        count = sum(len(b["queue"]) for b in _load().values())
+    return {"waiting": count, "paused": _paused if count else None}
+
+
 def cancel(owner: str) -> None:
     """Le titre en cours se termine, les autres sont oublies."""
     with _lock:

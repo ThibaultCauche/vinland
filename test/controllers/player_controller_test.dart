@@ -48,6 +48,21 @@ void main() {
       expect(started, ['a', 'b']);
     });
 
+    // L'espace admin compte ces ecoutes (PlayReporter) : une par titre lance,
+    // qu'il vienne des titres choisis ou de la suite automatique.
+    test('file en deux parties : chaque titre joue est compte une fois',
+        () async {
+      await player.playTrack(a, trackList: album);
+      player.addToQueue(e);
+      engine.emitCompleted(); // titre choisi
+      await pumpEventQueue();
+      engine.emitCompleted(); // suite automatique
+      await pumpEventQueue();
+      await player.playFromQueue(1); // saute c, lance d
+      expect(started, ['a', 'e', 'b', 'd']);
+      expect(repo.playsRecorded, started);
+    });
+
     test('un titre injouable est saute au lieu de bloquer la lecture',
         () async {
       output.failingTitles.add('b');
