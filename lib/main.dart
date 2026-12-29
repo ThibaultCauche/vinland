@@ -295,8 +295,9 @@ Future<void> main() async {
       ArtistController.profileKey: 'Vinland: artistes suivis',
       PodcastController.profileKey: 'Vinland: podcasts',
       MusicService.missingProfileKey: 'Vinland: titres manquants',
+      MusicService.superLikesProfileKey: 'Vinland: super-likes',
     });
-    music.missingMirror = profileMirror;
+    music.profileMirror = profileMirror;
     // Artistes : abonnements, nouvelles sorties, discographie entiere.
     final artists = ArtistController(
       mirror: profileMirror,

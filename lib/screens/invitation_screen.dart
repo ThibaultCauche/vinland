@@ -7,7 +7,7 @@ import 'streaming_import_screen.dart';
 
 const _green = Color(0xFF1DB954);
 
-/// Creation de son compte a partir d'un lien d'invitation : coller le lien
+/// Creation de son compte (ou nouveau mot de passe) a partir d'un lien d'invitation : coller le lien
 /// (sauf si l'app a ete ouverte par lui), choisir nom et mot de passe, puis
 /// proposer de recuperer sa musique d'une autre plateforme.
 class InvitationScreen extends StatefulWidget {
@@ -32,6 +32,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
 
   String? _code;
   String? _invitedBy;
+
+  /// Compte dont on choisit le nouveau mot de passe ; null pour un compte a
+  /// creer.
+  String? _resetFor;
   bool _busy = false;
   bool _done = false;
   String? _error;
@@ -66,16 +70,17 @@ class _InvitationScreenState extends State<InvitationScreen> {
   }
 
   Future<void> _check(String code) => _run(() async {
-        final name = await _service.invitedBy(code);
+        final info = await _service.info(code);
         _code = code;
-        _invitedBy = name;
+        _invitedBy = info.invitedBy;
+        _resetFor = info.resetFor;
       });
 
   void _submitLink() {
     final code = parseInvitationCode(_link.text);
     if (code == null) {
       setState(() => _error =
-          "Ce n'est pas un lien d'invitation. Colle le lien reçu en entier.");
+          "Ce n'est pas un lien Vinland. Colle le lien reçu en entier.");
       return;
     }
     _check(code);
@@ -95,7 +100,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
     _run(() async {
       final account = await _service.accept(
         code: _code!,
-        username: _username.text.trim(),
+        username: _resetFor ?? _username.text.trim(),
         password: _password.text,
       );
       final connected = await state.configureNavidrome(
@@ -104,7 +109,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
         // Le compte existe : surtout ne pas laisser croire a un echec, le
         // lien ne marcherait plus.
         throw InvitationException(
-            'Ton compte « ${account.username} » est créé, mais la connexion a '
+            '${_resetFor == null ? 'Ton compte « ${account.username} » est créé' : 'Ton mot de passe est changé'}, mais la connexion a '
             "échoué. Reviens à l'écran précédent et connecte-toi avec "
             "l'adresse ${account.serverUrl}");
       }
@@ -144,9 +149,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
   }
 
   List<Widget> _linkStep() => [
-        _title('Ton invitation'),
-        _text("Colle le lien d'invitation que tu as reçu."),
-        _field(_link, "Lien d'invitation", Icons.link,
+        _title('Ton lien'),
+        _text('Colle le lien que tu as reçu, pour créer ton compte ou choisir '
+            'un nouveau mot de passe.'),
+        _field(_link, 'Lien reçu', Icons.link,
             onSubmitted: (_) => _submitLink()),
         ..._errorText(),
         const SizedBox(height: 24),
@@ -154,13 +160,17 @@ class _InvitationScreenState extends State<InvitationScreen> {
       ];
 
   List<Widget> _accountStep() => [
-        _title('Crée ton compte'),
-        _text("$_invitedBy t'invite à écouter sa musique sur Vinland."),
+        _title(_resetFor == null ? 'Crée ton compte' : 'Nouveau mot de passe'),
+        _text(_resetFor == null
+            ? "$_invitedBy t'invite à écouter sa musique sur Vinland."
+            : 'Pour ton compte « $_resetFor ».'),
         AutofillGroup(
           child: Column(children: [
-            _field(_username, "Nom d'utilisateur", Icons.person,
-                autofill: AutofillHints.newUsername),
-            const SizedBox(height: 12),
+            if (_resetFor == null) ...[
+              _field(_username, "Nom d'utilisateur", Icons.person,
+                  autofill: AutofillHints.newUsername),
+              const SizedBox(height: 12),
+            ],
             _field(_password, 'Mot de passe (8 caractères minimum)', Icons.lock,
                 obscure: true, autofill: AutofillHints.newPassword),
             const SizedBox(height: 12),
@@ -172,23 +182,30 @@ class _InvitationScreenState extends State<InvitationScreen> {
         ),
         ..._errorText(),
         const SizedBox(height: 24),
-        _button('Créer mon compte', _submitAccount),
+        _button(_resetFor == null ? 'Créer mon compte' : 'Enregistrer',
+            _submitAccount),
       ];
 
   List<Widget> _doneStep() => [
         const Icon(Icons.check_circle, color: _green, size: 64),
         const SizedBox(height: 16),
-        _title('Ton compte est prêt'),
-        _text('Tu viens de Spotify, Deezer ou YouTube Music ? Vinland peut '
-            'reprendre tes playlists et tes titres likés.'),
-        _button('Récupérer ma musique', () {
-          Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const StreamingImportScreen()));
-        }),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Plus tard', style: TextStyle(color: _green)),
-        ),
+        _title(_resetFor == null ? 'Ton compte est prêt' : 'C\'est changé'),
+        if (_resetFor != null) ...[
+          _text('Tu es connecté. Utilise ce mot de passe sur tes autres '
+              'appareils.'),
+          _button('Continuer', () => Navigator.of(context).pop()),
+        ] else ...[
+          _text('Tu viens de Spotify, Deezer ou YouTube Music ? Vinland peut '
+              'reprendre tes playlists et tes titres likés.'),
+          _button('Récupérer ma musique', () {
+            Navigator.of(context).pushReplacement(MaterialPageRoute(
+                builder: (_) => const StreamingImportScreen()));
+          }),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Plus tard', style: TextStyle(color: _green)),
+          ),
+        ],
       ];
 
   Widget _title(String text) => Padding(

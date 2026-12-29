@@ -50,6 +50,9 @@ class DesktopCollectionView extends StatefulWidget {
   /// (defaut) pour "Titres likes", qui n'a pas de vraie playlist derriere.
   final List<DesktopHeroMenuAction> moreActions;
 
+  /// Ajoute la puce « Super-likes » (page des titres likes).
+  final bool superLikesFilter;
+
   const DesktopCollectionView({
     super.key,
     required this.title,
@@ -64,6 +67,7 @@ class DesktopCollectionView extends StatefulWidget {
     this.onSendToFriend,
     this.onRecordRecent,
     this.moreActions = const [],
+    this.superLikesFilter = false,
   });
 
   @override
@@ -75,6 +79,7 @@ class _DesktopCollectionViewState extends State<DesktopCollectionView> {
   // null = pas de filtre (tous les titres). Le genre vient des metadonnees
   // Navidrome (Track.genre) -- absent pour les titres importes localement.
   String? _selectedGenre;
+  static const _superLikesFilter = 'Super-likes';
 
   @override
   void dispose() {
@@ -109,12 +114,17 @@ class _DesktopCollectionViewState extends State<DesktopCollectionView> {
     final state = context.read<AppState>();
     final songCount = '${tracks.length} titre${tracks.length > 1 ? 's' : ''}';
 
-    final genres = _distinctGenres(tracks);
+    final genres = [
+      if (widget.superLikesFilter) _superLikesFilter,
+      ..._distinctGenres(tracks),
+    ];
     final selectedGenre =
         genres.contains(_selectedGenre) ? _selectedGenre : null;
     final filteredTracks = selectedGenre == null
         ? tracks
-        : tracks.where((t) => t.genre?.trim() == selectedGenre).toList();
+        : selectedGenre == _superLikesFilter
+            ? tracks.where((t) => t.superLiked).toList()
+            : tracks.where((t) => t.genre?.trim() == selectedGenre).toList();
     // Titres "Titres likes" importes via CSV mais introuvables sur le NAS
     // (Track.isPlaceholder) : affiches grises dans la liste (DesktopTrackRow)
     // mais jamais dans une file de lecture -- pas de fichier reel a jouer.

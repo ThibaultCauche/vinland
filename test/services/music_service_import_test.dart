@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:vinland/data/subsonic/subsonic_client.dart';
 import 'package:vinland/domain/missing_tracks.dart';
+import 'package:vinland/domain/offline_playback.dart';
 import 'package:vinland/models/track.dart';
 import 'package:vinland/services/music_service.dart';
 import 'package:vinland/services/navidrome_service.dart';
@@ -120,7 +122,7 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('vinland_import_');
     dirs.add(dir);
     final music = MusicService(navidrome, storageRoot: () async => dir)
-      ..missingMirror = NavidromeProfileMirror(navidrome, labels: const {});
+      ..profileMirror = NavidromeProfileMirror(navidrome, labels: const {});
     music.setCurrentUser('u1');
     await music.initialize();
     expect(await music.syncWithNavidrome(), isTrue);
@@ -257,5 +259,70 @@ void main() {
     expect(music.playlists.singleWhere((p) => p.name == 'Road trip').trackIds,
         ['navidrome_tr-3', 'navidrome_tr-0']);
     expect(serverPlaylist('Road trip')['songs'], ['tr-3', 'tr-0']);
+  });
+
+  group('super-likes', () {
+    List<String> supers(MusicService m) =>
+        m.superLikedTracks.map((t) => t.id).toList()..sort();
+
+    test('un super-like se retrouve sur un autre appareil', () async {
+      final phone = await device();
+      await phone.toggleSuperLike('navidrome_tr-2');
+      await phone.syncSuperLikes();
+
+      final pc = await device();
+      await pc.syncSuperLikes();
+      expect(supers(pc), ['navidrome_tr-2']);
+      expect(starred, ['tr-2'], reason: 'un super-like est aussi un like');
+
+      // Retire sur le PC : le telephone le perd et saura l'enlever de ses
+      // telechargements.
+      await pc.toggleSuperLike('navidrome_tr-2');
+      await pc.syncSuperLikes();
+      await phone.syncSuperLikes();
+      expect(supers(phone), isEmpty);
+      expect(phone.droppedSuperLikes, {'navidrome_tr-2'});
+      expect(phone.likedTracks, hasLength(1), reason: 'le like reste');
+    });
+
+    test('deux appareils en meme temps : aucun super-like perdu', () async {
+      final phone = await device();
+      final pc = await device();
+      await phone.toggleSuperLike('navidrome_tr-1');
+      await pc.toggleSuperLike('navidrome_tr-3');
+      await phone.syncSuperLikes();
+      await pc.syncSuperLikes();
+      await phone.lightSync();
+      await phone.syncSuperLikes();
+      expect(supers(phone), ['navidrome_tr-1', 'navidrome_tr-3']);
+    });
+
+    test('ne plus liker un titre retire aussi son super-like', () async {
+      final phone = await device();
+      await phone.toggleSuperLike('navidrome_tr-1');
+      await phone.syncSuperLikes();
+      await phone.toggleLike('navidrome_tr-1');
+      await phone.syncSuperLikes();
+      await phone.toggleLike('navidrome_tr-1');
+      await phone.syncSuperLikes();
+      expect(phone.likedTracks, hasLength(1));
+      expect(supers(phone), isEmpty);
+    });
+
+    test('gardes sur le telephone par defaut, pas sur PC', () async {
+      final music = await device();
+      const key = OfflineCollection.superLiked;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(music.isOfflineCollection(key), isTrue);
+      expect(music.offlineCollections, contains(key));
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      expect(music.isOfflineCollection(key), isFalse);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await music.removeAllDownloads();
+      expect(music.isOfflineCollection(key), isFalse,
+          reason: '« Tout supprimer » ne doit pas tout retelecharger');
+    });
   });
 }

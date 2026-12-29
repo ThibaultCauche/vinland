@@ -46,6 +46,7 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  bool _superLikesOnly = false;
   final _searchControllers = List.generate(5, (_) => TextEditingController());
   final _searchQueries = ['', '', '', '', ''];
   final _scrollControllers = List.generate(5, (_) => ScrollController());
@@ -234,9 +235,12 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildLikedTracks(AppState state, List<Track> likedTracks) {
     final query = _searchQueries[0];
+    final shown = _superLikesOnly
+        ? likedTracks.where((t) => t.superLiked).toList()
+        : likedTracks;
     final filtered = query.isEmpty
-        ? likedTracks
-        : likedTracks
+        ? shown
+        : shown
             .where((t) =>
                 t.title.toLowerCase().contains(query) ||
                 t.artist.toLowerCase().contains(query) ||
@@ -251,7 +255,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     // AppState.likedTracksWithMissing) sont affiches grises dans la liste
     // (TrackTile) mais ne comptent pas comme de vrais titres likes ici : pas
     // de fichier a telecharger ni a jouer.
-    final playableTracks = likedTracks.where((t) => !t.isPlaceholder).toList();
+    final playableTracks = shown.where((t) => !t.isPlaceholder).toList();
 
     return Column(
       children: [
@@ -263,17 +267,39 @@ class _LibraryScreenState extends State<LibraryScreen>
                 '${playableTracks.length} titre${playableTracks.length > 1 ? 's' : ''}',
                 style: const TextStyle(color: Colors.white54, fontSize: 13),
               ),
+              const SizedBox(width: 12),
+              FilterChip(
+                label: const Text('Super-likes'),
+                selected: _superLikesOnly,
+                onSelected: (v) => setState(() => _superLikesOnly = v),
+                selectedColor: const Color(0xFF1DB954),
+                backgroundColor: const Color(0xFF2A2A2A),
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                labelStyle: TextStyle(
+                    color: _superLikesOnly ? Colors.black : Colors.white,
+                    fontSize: 13),
+              ),
               const Spacer(),
               DownloadButton(
+                // Deux boutons distincts : chacun son avancement.
+                key: ValueKey(_superLikesOnly),
                 tracks: playableTracks,
-                collection: OfflineCollection.liked,
-                confirmDeleteMessage:
-                    'Vos titres likés ne seront plus disponibles hors connexion.',
+                collection: _superLikesOnly
+                    ? OfflineCollection.superLiked
+                    : OfflineCollection.liked,
+                confirmDeleteMessage: _superLikesOnly
+                    ? 'Tes super-likes ne seront plus disponibles hors connexion.'
+                    : 'Vos titres likés ne seront plus disponibles hors connexion.',
               ),
             ],
           ),
         ),
-        Expanded(child: _buildLikedTracksList(state, likedTracks, filtered)),
+        Expanded(
+            child: shown.isEmpty
+                ? _buildEmpty('Aucun super-like. Appuie longtemps sur le cœur '
+                    'd\'un titre\npour le garder sur cet appareil.')
+                : _buildLikedTracksList(state, shown, filtered)),
       ],
     );
   }
@@ -561,6 +587,17 @@ class _LibraryScreenState extends State<LibraryScreen>
                 },
               ),
               SheetTile(
+                icon: Icons.volunteer_activism,
+                label:
+                    track.superLiked ? 'Retirer le super-like' : 'Super-liker',
+                iconColor:
+                    track.superLiked ? const Color(0xFF1DB954) : Colors.white,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  state.toggleSuperLike(track.id);
+                },
+              ),
+              SheetTile(
                 icon: Icons.album_outlined,
                 label: "Accéder à l'album",
                 onTap: () {
@@ -660,7 +697,9 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildEmpty(String text) {
     return Center(
-      child: Text(text, style: const TextStyle(color: Colors.white38)),
+      child: Text(text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white38)),
     );
   }
 
@@ -715,7 +754,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                 title: const Text('Depuis un service de streaming',
                     style: TextStyle(color: Colors.white)),
                 subtitle: const Text(
-                  'Spotify, YouTube Music, Deezer, Tidal, Apple Music...',
+                  'Spotify, YouTube Music, Deezer...',
                   style: TextStyle(color: Colors.white54),
                 ),
                 onTap: () {

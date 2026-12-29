@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:metadata_god/metadata_god.dart';
 import '../data/cache/library_cache.dart';
 import '../data/subsonic/subsonic_exception.dart';
+import '../domain/offline_playback.dart';
 import '../domain/listening_stats.dart';
 import '../domain/missing_tracks.dart';
 import '../models/track.dart';
@@ -49,8 +50,8 @@ void reconcileTrack(
   final local = localData[t.id];
   if (local != null) {
     t.isLiked = local['isLiked'] ?? t.isLiked;
-    // superLiked n'a aucun equivalent cote Navidrome : purement local,
-    // toujours reporte tel quel (jamais recalcule depuis le serveur).
+    // superLiked n'a aucun equivalent cote Navidrome : reporte tel quel, il
+    // se synchronise a part (voir syncSuperLikes).
     t.superLiked = local['superLiked'] ?? false;
     // ?? et non ecrasement direct : si le cache local n'a pas encore de
     // date (ex: track starred hors de l'app) on garde celle du serveur
@@ -263,6 +264,9 @@ class MusicService {
   Map<String, String> _offlineCovers = {};
   // Collections suivies hors-ligne (voir OfflineCollection).
   Set<String> _offlineCollections = {};
+  // Super-likes gardes sur cet appareil. Null : jamais choisi, donc oui sur
+  // le telephone (c'est a ca qu'ils servent, ecouter dehors), non sur PC.
+  bool? _keepSuperLikesOffline;
 
   // Meme raisonnement que _albumsView ci-dessus.
   List<Track>? _navidromeTracksView;
@@ -458,6 +462,11 @@ class MusicService {
     _missingTracksView = null;
     _missingSync = _MissingSync.never;
     _missingSyncTimer?.cancel();
+    _pendingSuperLikes = {};
+    _superLikesShared = false;
+    droppedSuperLikes.clear();
+    _superLikesTimer?.cancel();
+    _keepSuperLikesOffline = null;
     _recentPlays = [];
     _trackStates = {};
     _pinnedItems = [];
@@ -763,11 +772,13 @@ class MusicService {
       orElse: () => throw Exception('Track $trackId not found'),
     );
     track.isLiked = !track.isLiked;
-    if (!track.isLiked) {
+    if (!track.isLiked && track.superLiked) {
       // Un titre super-like est toujours aussi like : le retirer des titres
       // likes doit aussi lui retirer son super-like.
       track.superLiked = false;
-    } else {
+      _superLikeChanged(track.id, false);
+    }
+    if (track.isLiked) {
       // Toujours (pas seulement si dateAdded etait encore null) : un
       // relike doit remonter le titre en tete de la liste "Titres likes",
       // pas le remettre a sa position d'avant l'unlike (retour utilisateur).
@@ -778,8 +789,9 @@ class MusicService {
     _syncLikesMirror();
   }
 
-  /// Variante visuelle du like normal (coeur double) : implique isLiked,
-  /// mais purement locale, sans equivalent Navidrome (voir Track.superLiked).
+  /// Un cran au-dessus du like (coeur double) : implique isLiked. Navidrome
+  /// n'a pas d'equivalent, la liste est donc gardee sur le compte par
+  /// [syncSuperLikes].
   /// Un appui long desactive le super-like sans retirer le like normal.
   Future<void> toggleSuperLike(String trackId) async {
     final track = _allTracks.firstWhere(
@@ -787,6 +799,7 @@ class MusicService {
       orElse: () => throw Exception('Track $trackId not found'),
     );
     track.superLiked = !track.superLiked;
+    _superLikeChanged(track.id, track.superLiked);
     if (track.superLiked && !track.isLiked) {
       track.isLiked = true;
       // Meme raison que toggleLike : un titre qu'on relike doit remonter
@@ -1469,6 +1482,9 @@ class MusicService {
       'offlineBitRateKbps': _offlineBitRateKbps,
       'missingTracks': _missingTracks,
       'missingTracksSync': _missingSync.name,
+      'pendingSuperLikes': _pendingSuperLikes,
+      'superLikesShared': _superLikesShared,
+      'keepSuperLikesOffline': _keepSuperLikesOffline,
       'recentPlays': _recentPlays.map((r) => r.toJson()).toList(),
       'playlists': _playlists.map((pl) => pl.toJson()).toList(),
       'pinnedItems': _pinnedItems.map((p) => p.toJson()).toList(),
@@ -1586,6 +1602,12 @@ class MusicService {
     _missingSync = _MissingSync.values
             .asNameMap()[data['missingTracksSync']?.toString()] ??
         _MissingSync.never;
+    _pendingSuperLikes = {
+      for (final e in ((data['pendingSuperLikes'] as Map?) ?? const {}).entries)
+        '${e.key}': e.value == true,
+    };
+    _superLikesShared = data['superLikesShared'] == true;
+    _keepSuperLikesOffline = data['keepSuperLikesOffline'] as bool?;
     _recentPlays = (data['recentPlays'] as List?)
             ?.map((r) => RecentPlay.fromJson(Map<String, dynamic>.from(r)))
             .toList() ??
@@ -2294,6 +2316,7 @@ class MusicService {
     _offlineFiles = {};
     _offlineCovers = {};
     _offlineCollections = {};
+    _keepSuperLikesOffline = false;
     for (final path in paths) {
       await _deleteFileQuietly(path);
     }
@@ -2361,9 +2384,21 @@ class MusicService {
   }
 
   /// Collections dont le telechargement est suivi (voir OfflineCollection).
-  Set<String> get offlineCollections => Set.unmodifiable(_offlineCollections);
-  bool isOfflineCollection(String key) => _offlineCollections.contains(key);
+  Set<String> get offlineCollections => {
+        ..._offlineCollections,
+        if (isOfflineCollection(OfflineCollection.superLiked))
+          OfflineCollection.superLiked,
+      };
+  bool isOfflineCollection(String key) => key == OfflineCollection.superLiked
+      ? _keepSuperLikesOffline ??
+          defaultTargetPlatform == TargetPlatform.android
+      : _offlineCollections.contains(key);
   void setOfflineCollection(String key, bool tracked) {
+    if (key == OfflineCollection.superLiked) {
+      _keepSuperLikesOffline = tracked;
+      _debouncedSave();
+      return;
+    }
     final changed = tracked
         ? _offlineCollections.add(key)
         : _offlineCollections.remove(key);
@@ -2393,7 +2428,7 @@ class MusicService {
     _missingSync = _MissingSync.toSend;
     _missingRevision++;
     _debouncedSave();
-    if (_missingMirror == null) return;
+    if (_profileMirror == null) return;
     _missingSyncTimer?.cancel();
     _missingSyncTimer =
         Timer(const Duration(seconds: 3), () => unawaited(syncMissingTracks()));
@@ -2470,21 +2505,21 @@ class MusicService {
     return found.length;
   }
 
-  /// Titres manquants gardes aussi sur le compte, pour les retrouver sur les
-  /// autres appareils (voir ProfileMirror).
-  ProfileMirror? _missingMirror;
+  /// Titres manquants et super-likes gardes aussi sur le compte, pour les
+  /// retrouver sur les autres appareils.
+  ProfileMirror? _profileMirror;
   Timer? _missingSyncTimer;
   int _missingRevision = 0;
   _MissingSync _missingSync = _MissingSync.never;
   static const missingProfileKey = 'missing';
 
-  set missingMirror(ProfileMirror mirror) => _missingMirror = mirror;
+  set profileMirror(ProfileMirror mirror) => _profileMirror = mirror;
 
   /// Aligne les titres manquants avec ceux du compte. Une modification faite
   /// ici et pas encore envoyee gagne ; sinon le serveur fait foi. La toute
   /// premiere fois, les deux listes sont reunies pour ne rien perdre.
   Future<void> syncMissingTracks() async {
-    final mirror = _missingMirror;
+    final mirror = _profileMirror;
     if (mirror == null || !_navidrome.isConnected) return;
     final account = _navidrome.username;
     final revision = _missingRevision;
@@ -2518,8 +2553,88 @@ class MusicService {
     _debouncedSave();
   }
 
+  // --- Super-likes ---------------------------------------------------------
+
+  static const superLikesProfileKey = 'superlikes';
+
+  /// Super-likes et retraits faits ici, pas encore sur le compte.
+  Map<String, bool> _pendingSuperLikes = {};
+
+  /// Faux tant que les super-likes d'avant la synchro n'ont pas ete envoyes.
+  bool _superLikesShared = false;
+  Timer? _superLikesTimer;
+  Future<void>? _superLikesSyncing;
+
+  /// Titres dont le super-like a ete retire depuis un autre appareil, pas
+  /// encore pris en compte par AppState (telechargements a enlever).
+  final Set<String> droppedSuperLikes = {};
+
+  List<Track> get superLikedTracks =>
+      likedTracks.where((t) => t.superLiked).toList();
+
+  void _superLikeChanged(String trackId, bool superLiked) {
+    _pendingSuperLikes[trackId] = superLiked;
+    _debouncedSave();
+    if (_profileMirror == null) return;
+    _superLikesTimer?.cancel();
+    _superLikesTimer =
+        Timer(const Duration(seconds: 3), () => unawaited(syncSuperLikes()));
+  }
+
+  /// Aligne les super-likes avec ceux du compte : ce qui a change ici part,
+  /// le reste vient des autres appareils.
+  Future<void> syncSuperLikes() => _superLikesSyncing ??=
+      _syncSuperLikes().whenComplete(() => _superLikesSyncing = null);
+
+  Future<void> _syncSuperLikes() async {
+    final mirror = _profileMirror;
+    if (mirror == null || !_navidrome.isConnected || _allTracks.isEmpty) {
+      return;
+    }
+    final account = _navidrome.username;
+    if (!_superLikesShared) {
+      for (final t in _allTracks) {
+        if (t.superLiked) _pendingSuperLikes.putIfAbsent(t.id, () => true);
+      }
+    }
+    final data = await mirror.read(superLikesProfileKey);
+    if (account != _navidrome.username) return;
+    final ids = <String>{
+      // Rien de lisible sur le compte : repartir de ce qu'on a ici.
+      if (data == null)
+        for (final t in _allTracks)
+          if (t.superLiked) t.id,
+      for (final id in data?['ids'] as List? ?? const []) '$id',
+    };
+    final sent = Map.of(_pendingSuperLikes);
+    if (sent.isNotEmpty) {
+      sent.forEach((id, on) => on ? ids.add(id) : ids.remove(id));
+      if (!await mirror
+          .write(superLikesProfileKey, {'ids': ids.toList()..sort()})) {
+        return;
+      }
+      if (account != _navidrome.username) return;
+      // Change encore pendant l'envoi : a renvoyer.
+      _pendingSuperLikes.removeWhere((id, on) => sent[id] == on);
+    } else if (data == null) {
+      return;
+    }
+    _superLikesShared = true;
+    for (final t in _allTracks) {
+      if (_pendingSuperLikes.containsKey(t.id)) continue;
+      final on = t.isLiked && ids.contains(t.id);
+      if (t.superLiked && !on) droppedSuperLikes.add(t.id);
+      t.superLiked = on;
+    }
+    _debouncedSave();
+  }
+
   Future<void> clearAllLikes() async {
     for (final track in _allTracks) {
+      if (track.superLiked) {
+        track.superLiked = false;
+        _superLikeChanged(track.id, false);
+      }
       track.isLiked = false;
       track.dateAdded = null;
     }

@@ -195,13 +195,24 @@ lien. Rien à régler : il utilise `NAVIDROME_USER` / `NAVIDROME_PASSWORD`,
 | `POST /invitations` | admin | crée un lien |
 | `GET /invitations` | admin | liens en attente |
 | `DELETE /invitations/<id>` | admin | annule un lien |
-| `GET /invite/<code>` | public | page web de création du compte |
+| `GET /accounts` | admin | comptes non admin |
+| `POST /password-resets` | admin | lien pour refaire le mot de passe d'un compte non admin |
+| `GET /invite/<code>` | public | page web du lien |
 | `GET /invite/<code>/info` | public | qui invite |
-| `POST /invite/<code>` | public | crée le compte (jamais admin) |
+| `POST /invite/<code>` | public | crée le compte (jamais admin), ou change son mot de passe |
 
 Un code sert une fois et expire au bout de 7 jours. Seule son empreinte
 SHA-256 est gardée, dans `<MUSIC_DIR>/.vinland/invitations.json`, et il est
 masqué dans les journaux.
+
+## Téléchargements en série (titres manquants)
+
+`batches.py` télécharge toute la liste d'un compte, un titre à la fois
+(l'autre place reste libre pour les demandes individuelles). `POST /batches`
+ajoute des titres, `GET /batches` donne l'avancement, `DELETE /batches`
+arrête. La file est dans `<MUSIC_DIR>/.vinland/batches.json` et reprend après
+un redémarrage. Pause d'une demi-heure après 5 échecs de suite, ou s'il reste
+moins de `BATCH_MIN_FREE_GB` (10 par défaut).
 
 ## Volume égalisé (ReplayGain)
 

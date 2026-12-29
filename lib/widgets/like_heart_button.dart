@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Bouton coeur partage (mini-player, liste de titres, ecran lecteur) :
-/// tap = like/unlike normal, appui long = Super Like (variante visuelle
-/// uniquement -- meme comportement qu'un like, voir Track.superLiked et
-/// AppState.toggleSuperLike). Un IconButton normal ne supporte pas
+/// tap = like/unlike normal, appui long = super-like (garde sur l'appareil,
+/// voir Track.superLiked et AppState.toggleSuperLike). Un IconButton normal ne supporte pas
 /// onLongPress, d'ou ce widget construit sur InkResponse.
 class LikeHeartButton extends StatefulWidget {
   final bool liked;
@@ -56,6 +55,9 @@ class _LikeHeartButtonState extends State<LikeHeartButton> {
   Widget build(BuildContext context) {
     final color = widget.liked ? widget.likedColor : widget.idleColor;
     return InkResponse(
+      // Nouvel appui : le garde-fou ne vaut que pour l'appui long lui-meme.
+      // Sans ca, le tap SUIVANT un super-like etait avale et ne faisait rien.
+      onTapDown: (_) => _justLongPressed = false,
       onTap: _handleTap,
       onLongPress: _handleLongPress,
       radius: widget.size,

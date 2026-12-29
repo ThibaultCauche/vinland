@@ -293,6 +293,7 @@ class _DesktopAppShellState extends State<DesktopAppShell> {
       key: const ValueKey('liked-songs'),
       title: 'Titres likes',
       subtitle: 'Vos titres favoris',
+      superLikesFilter: true,
       coverPath: tracks.isNotEmpty ? tracks.first.coverPath : null,
       tracks: tracks,
       onOpenAlbum: _openAlbum,

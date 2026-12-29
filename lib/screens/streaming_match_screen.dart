@@ -6,19 +6,24 @@ import 'package:provider/provider.dart';
 import '../models/track.dart';
 import '../providers/app_state.dart';
 import '../services/import_matcher.dart';
+import '../services/missing_batch_service.dart';
 import '../services/streaming_import_service.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_bar_safe_area.dart';
+import '../widgets/app_messenger.dart';
 import '../widgets/bottom_bar_reserve.dart';
+import '../widgets/missing_batch_panel.dart';
 
 const _green = Color(0xFF1DB954);
 
 /// Compare un compte importe avec la musique du NAS : chaque playlist peut
 /// etre decochee, ou versee dans les titres likes, avant de lancer l'import.
 class StreamingMatchScreen extends StatefulWidget {
-  const StreamingMatchScreen({super.key, required this.lists});
+  const StreamingMatchScreen(
+      {super.key, required this.lists, this.batchService});
 
   final List<ImportedList> lists;
+  final MissingBatchService? batchService;
 
   @override
   State<StreamingMatchScreen> createState() => _StreamingMatchScreenState();
@@ -97,6 +102,7 @@ class _StreamingMatchScreenState extends State<StreamingMatchScreen> {
           if (s.selected)
             (name: s.source.name, isLikes: s.source.isLikes, tracks: s.rows),
       ]);
+      if (done.missing > 0 && mounted) await _offerDownload(state);
       navigator.popUntil((route) => route.isFirst);
       state.setTab(1);
       messenger.showSnackBar(SnackBar(
@@ -119,6 +125,20 @@ class _StreamingMatchScreenState extends State<StreamingMatchScreen> {
         content: Text("L'import s'est arrêté. Relance-le : ce qui est déjà "
             'fait ne sera pas doublé.'),
       ));
+    }
+  }
+
+  /// Le compte est pret : reste a faire venir les titres absents du NAS.
+  Future<void> _offerDownload(AppState state) async {
+    final service = widget.batchService ?? MissingBatchService();
+    if (!service.isConfigured) return;
+    if (!await confirmMissingBatch(context, state.missingTracks.length)) return;
+    try {
+      await service.start(state.missingTracks);
+    } on MissingBatchException catch (e) {
+      // L'import, lui, a reussi : a relancer depuis « Titres manquants ».
+      showAppMessage('${e.message} Tu pourras relancer depuis Paramètres > '
+          'Titres manquants.');
     }
   }
 

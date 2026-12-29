@@ -2,11 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
+import '../domain/offline_playback.dart';
 import '../providers/app_state.dart';
 import 'streaming_import_screen.dart';
 import 'bluetooth_trusted_devices_screen.dart';
 import 'feedback_screen.dart';
+import 'change_password_screen.dart';
 import 'invite_people_screen.dart';
+import 'missing_tracks_screen.dart';
 import '../services/download_worker_service.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_bar_safe_area.dart';
@@ -72,6 +75,18 @@ class SettingsScreen extends StatelessWidget {
                         builder: (_) => const PersonalizationScreen()),
                   ),
                 ),
+                if (state.isLoggedIn)
+                  _buildTile(
+                    icon: Icons.lock_outline,
+                    title: 'Changer mon mot de passe',
+                    subtitle:
+                        'Celui de ton compte ${state.currentUserId ?? ''}',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ChangePasswordScreen()),
+                    ),
+                  ),
                 if (downloadWorker.isConfigured) const _InviteTile(),
                 _buildSection('Bibliothèque'),
                 _buildTile(
@@ -85,6 +100,19 @@ class SettingsScreen extends StatelessWidget {
                         builder: (_) => const StreamingImportScreen()),
                   ),
                 ),
+                if (state.missingTracks.isNotEmpty)
+                  _buildTile(
+                    icon: Icons.playlist_remove,
+                    title: 'Titres manquants',
+                    subtitle: '${state.missingTracks.length} à télécharger '
+                        'sur le serveur',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (ctx) => MissingTracksScreen(
+                              onClose: () => Navigator.pop(ctx))),
+                    ),
+                  ),
                 _buildTile(
                   icon: Icons.delete_sweep,
                   title: 'Réinitialiser les titres likes',
@@ -204,6 +232,15 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: 'N\'écouter que la musique téléchargée',
                   value: state.offlineOnly,
                   onChanged: (v) => state.setOfflineOnly(v),
+                ),
+                _buildSwitchTile(
+                  icon: Icons.volunteer_activism,
+                  title: 'Garder mes super-likes sur cet appareil',
+                  subtitle: 'Appui long sur le cœur d\'un titre : il reste '
+                      'écoutable sans réseau',
+                  value:
+                      state.isCollectionOffline(OfflineCollection.superLiked),
+                  onChanged: state.setKeepSuperLikesOffline,
                 ),
                 _buildSwitchTile(
                   icon: Icons.download_for_offline,
@@ -504,7 +541,7 @@ class _InviteTileState extends State<_InviteTile> {
           leading: const Icon(Icons.person_add, color: Colors.white54),
           title: const Text('Inviter quelqu\'un',
               style: TextStyle(color: Colors.white)),
-          subtitle: const Text('Un lien pour créer son compte',
+          subtitle: const Text('Créer un compte, refaire un mot de passe',
               style: TextStyle(color: Colors.white54)),
           trailing: const Icon(Icons.chevron_right, color: Colors.white38),
           onTap: () => Navigator.push(

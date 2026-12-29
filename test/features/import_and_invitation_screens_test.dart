@@ -10,10 +10,12 @@ import 'package:vinland/providers/app_state.dart';
 import 'package:vinland/screens/invitation_screen.dart';
 import 'package:vinland/screens/streaming_match_screen.dart';
 import 'package:vinland/services/invitation_service.dart';
+import 'package:vinland/services/missing_batch_service.dart';
 import 'package:vinland/services/music_service.dart';
 import 'package:vinland/services/streaming_import_service.dart';
 import 'package:vinland/theme/mobile_theme.dart';
 import 'package:vinland/theme/solid_color_effect.dart';
+import 'package:vinland/widgets/missing_batch_panel.dart';
 
 import '../fakes/fake_app_state.dart';
 import '../fakes/fake_screen_deps.dart';
@@ -24,6 +26,14 @@ class _State extends FakeAppState {
   List<MatchedList>? imported;
   final connections = <(String, String, String)>[];
   bool connects = true;
+  final collected = <int>[];
+
+  @override
+  List<Map<String, dynamic>> missingTracks = [];
+
+  @override
+  Future<void> collectDownloadedMissing(int arrived) async =>
+      collected.add(arrived);
 
   @override
   Future<ImportSummary> importLibrary(List<MatchedList> lists) async {
@@ -70,13 +80,27 @@ void main() {
   Map<String, String> wanted(String title) =>
       {'title': title, 'artist': 'Daft Punk', 'album': ''};
 
+  // Faux NAS qui telecharge les titres manquants.
+  late List<http.Request> batchCalls;
+  late Map<String, Object?> batch;
+  MissingBatchService batches() => MissingBatchService(
+      baseUrl: 'https://nas.example/w',
+      client: MockClient((r) async {
+        batchCalls.add(r);
+        return http.Response(jsonEncode(batch), 200);
+      }));
+  setUp(() {
+    batchCalls = [];
+    batch = {'total': 0, 'done': 0, 'remaining': 0, 'failed': <Object>[]};
+  });
+
   testWidgets('import : seules les listes cochees partent, au bon endroit',
       (tester) async {
     final state = _State(FakeLibrary(tracks: [_onNas('1', 'One More Time')]));
     await show(
         tester,
         state,
-        StreamingMatchScreen(lists: [
+        StreamingMatchScreen(batchService: batches(), lists: [
           ImportedList(
               name: 'Road trip',
               tracks: [wanted('One More Time'), wanted('Absent')]),
@@ -87,12 +111,22 @@ void main() {
 
     await tester.tap(find.byType(Checkbox).last);
     await tester.pump();
+    state.missingTracks = [wanted('Absent')];
     await tester.tap(find.text('Importer'));
     await tester.pump();
     expect(state.imported!.single.name, 'Road trip');
     expect(state.imported!.single.tracks.map((r) => r.$2?.id), ['1', null]);
+    // Tout de suite proposer de faire venir ce qui manque.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Télécharger'));
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 10));
+    expect(batchCalls.single.method, 'POST');
+    expect(jsonDecode(batchCalls.single.body), {
+      'tracks': [
+        {'artist': 'Daft Punk', 'title': 'Absent', 'album': ''}
+      ]
+    });
   });
 
   testWidgets('compte neuf : la comparaison attend la fin de la synchro',
@@ -113,7 +147,77 @@ void main() {
     expect(find.text('1 titres trouvés sur 1'), findsOneWidget);
   });
 
+  testWidgets('titres manquants : tout telecharger, suivre et arreter',
+      (tester) async {
+    final state = _State(FakeLibrary())
+      ..missingTracks = [wanted('A'), wanted('B'), wanted('C')];
+    final seen = <MissingBatch>[];
+    await show(
+        tester,
+        state,
+        Material(
+            child: MissingBatchPanel(onChanged: seen.add, service: batches())));
+    batch = {'total': 3, 'done': 0, 'remaining': 3, 'failed': <Object>[]};
+    await tester.tap(find.text('Tout télécharger (3)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Télécharger'));
+    await tester.pumpAndSettle();
+    expect(find.text('Le serveur télécharge : 0 sur 3'), findsOneWidget);
+
+    batch = {
+      'total': 3,
+      'done': 1,
+      'remaining': 1,
+      'failed': [wanted('B')],
+      'paused': 'disk_full'
+    };
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump();
+    expect(find.text('Le serveur télécharge : 2 sur 3, 1 introuvable'),
+        findsOneWidget);
+    expect(find.textContaining('plus de place'), findsOneWidget);
+    expect(state.collected, [1]);
+    expect(seen.last.hasFailed(wanted('b')), isTrue);
+
+    await tester.tap(find.text('Arrêter'));
+    await tester.pumpAndSettle();
+    expect(batchCalls.last.method, 'DELETE');
+    expect(find.text('Tout télécharger (3)'), findsOneWidget);
+  });
+
   group('invitation', () {
+    testWidgets('lien de mot de passe : pas de nom a choisir', (tester) async {
+      late http.Request sent;
+      final state = _State(FakeLibrary());
+      await show(
+          tester,
+          state,
+          InvitationScreen(
+              code: 'a' * 24,
+              service: InvitationService(
+                  baseUrl: 'https://nas.example/w',
+                  client: MockClient((r) async {
+                    if (r.method == 'GET') {
+                      return http.Response(
+                          '{"invited_by":"Thibault","username":"lea"}', 200);
+                    }
+                    sent = r;
+                    return http.Response(
+                        '{"server_url":"https://nas.example","username":"lea"}',
+                        201);
+                  }))));
+      expect(find.textContaining('« lea »'), findsOneWidget);
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      await tester.enterText(fields.at(0), 'nouveaumdp');
+      await tester.enterText(fields.at(1), 'nouveaumdp');
+      await tester.tap(find.text('Enregistrer'));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(sent.body)['password'], 'nouveaumdp');
+      expect(state.connections, [('https://nas.example', 'lea', 'nouveaumdp')]);
+      expect(find.text('Récupérer ma musique'), findsNothing);
+    });
+
     late List<http.Request> posts;
     InvitationService service() => InvitationService(
         baseUrl: 'https://nas.example/w',

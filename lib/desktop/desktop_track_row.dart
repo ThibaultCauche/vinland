@@ -5,6 +5,7 @@ import '../providers/app_state.dart';
 import '../services/deep_link_service.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/player/player_options_sheet.dart' show startTrackRadio;
+import '../widgets/like_heart_button.dart';
 import '../widgets/offline_badge.dart';
 import 'glass.dart';
 
@@ -63,6 +64,22 @@ class _DesktopTrackRowState extends State<DesktopTrackRow> {
       position: position,
       color: const Color(0xFF1E1E1E),
       items: [
+        PopupMenuItem<void>(
+          child: Row(
+            children: [
+              const Icon(Icons.volunteer_activism,
+                  color: Colors.white70, size: 18),
+              const SizedBox(width: 10),
+              Text(
+                  widget.track.superLiked
+                      ? 'Retirer le super-like'
+                      : 'Super-liker',
+                  style: const TextStyle(color: Colors.white)),
+            ],
+          ),
+          onTap: () =>
+              context.read<AppState>().toggleSuperLike(widget.track.id),
+        ),
         PopupMenuItem<void>(
           child: const Row(
             children: [
@@ -252,12 +269,14 @@ class _DesktopTrackRowState extends State<DesktopTrackRow> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  GlassIconButton(
-                    icon:
-                        track.isLiked ? Icons.favorite : Icons.favorite_border,
-                    color: track.isLiked ? DesktopGlass.accent : Colors.white54,
+                  LikeHeartButton(
+                    liked: track.isLiked,
+                    superLiked: track.superLiked,
+                    likedColor: DesktopGlass.accent,
                     size: 18,
-                    onPressed: widget.onLike,
+                    onTap: widget.onLike,
+                    onLongPress: () =>
+                        context.read<AppState>().toggleSuperLike(track.id),
                   ),
                   GlassIconButton(
                     key: _moreButtonKey,
