@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/admin_service.dart';
 import '../../widgets/app_background.dart';
 import 'admin_downloads_tab.dart';
+import 'admin_messages_tab.dart';
 import 'admin_overview_tab.dart';
 import 'admin_server_tab.dart';
 import 'admin_users_tab.dart';
@@ -26,7 +27,7 @@ class _AdminScreenState extends State<AdminScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: PlatformBackground(
         child: Scaffold(
           backgroundColor: Colors.transparent,
@@ -38,14 +39,18 @@ class _AdminScreenState extends State<AdminScreen> {
                 style: TextStyle(
                     color: Colors.white, fontWeight: FontWeight.bold)),
             bottom: const TabBar(
+              // Cinq titres ne tiennent pas sur un petit telephone.
+              isScrollable: true,
+              tabAlignment: TabAlignment.center,
               indicatorColor: adminGreen,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white54,
-              labelPadding: EdgeInsets.symmetric(horizontal: 4),
+              labelPadding: EdgeInsets.symmetric(horizontal: 12),
               tabs: [
                 Tab(text: 'Aperçu'),
                 Tab(text: 'Comptes'),
                 Tab(text: 'Demandes'),
+                Tab(text: 'Messages'),
                 Tab(text: 'Serveur'),
               ],
             ),
@@ -54,6 +59,7 @@ class _AdminScreenState extends State<AdminScreen> {
             AdminOverviewTab(service: _service),
             AdminUsersTab(service: _service),
             AdminDownloadsTab(service: _service),
+            AdminMessagesTab(service: _service),
             AdminServerTab(service: _service),
           ]),
         ),

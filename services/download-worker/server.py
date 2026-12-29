@@ -71,6 +71,13 @@ Routes (toutes authentifiees sauf /healthz et /invite/) :
                                               "artist", "seconds", "day", "hour"}]} ;
                                               voir stats.py pour ce qui en est garde
   GET  /announcement                      -> annonce en cours {"announcement": {...}|null}
+  GET  /polls                             -> sondages auxquels le compte n'a pas repondu
+  POST /polls/<id>/answer                 -> {"choices": [int], "text": str}, une seule fois
+  GET  /admin/polls                       -> (admin) sondages et reponses
+  POST /admin/polls                       -> (admin) nouveau sondage {"question", "options",
+                                              "multiple", "allow_text"} ; voir polls.py
+  POST /admin/polls/<id>/close            -> (admin) termine un sondage
+  DELETE /admin/polls/<id>                -> (admin) supprime un sondage et ses reponses
   GET  /admin/overview?days=30            -> (admin) totaux, courbes et classements
   GET  /admin/users?days=30               -> (admin) comptes et leur activite
   GET  /admin/users/<id>/activity?days=30 -> (admin) ce que ce compte ecoute
@@ -158,6 +165,7 @@ import invitations
 import lidarr
 import loudness
 import navidrome_auth
+import polls
 import stats
 
 try:
@@ -868,9 +876,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_admin():
                 return
         elif path == "/batches":
-            owner = self._batch_owner()
+            owner = self._account()
             if owner is not None:
                 self._send_json(200, batches.status(owner))
+            return
+        elif path == "/polls":
+            account = self._account()
+            if account is not None:
+                self._send_json(200, {"polls": polls.pending(account)})
             return
         elif self._identify() is None:
             return
@@ -952,7 +965,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = self._admin_route(method, path, identity.username)
-        except admin.AdminError as exc:
+        except (admin.AdminError, polls.PollError) as exc:
             self._send_json(exc.status, {"error": str(exc), "code": exc.code})
             return
         if result is not None:
@@ -989,6 +1002,17 @@ class Handler(BaseHTTPRequestHandler):
                         str(payload.get("text") or "")
                     )
                 }
+            case ("GET", ["polls"]):
+                return {"polls": polls.results()}
+            case ("POST", ["polls"]):
+                payload = self._read_small_json()
+                return None if payload is None else polls.create(payload)
+            case ("POST", ["polls", poll_id, "close"]):
+                polls.close(poll_id)
+                return {"ok": True}
+            case ("DELETE", ["polls", poll_id]):
+                polls.delete(poll_id)
+                return {"ok": True}
             case ("DELETE", ["announcement"]):
                 admin.remove_announcement()
                 return {"ok": True}
@@ -1015,6 +1039,23 @@ class Handler(BaseHTTPRequestHandler):
             "batches": batches.waiting(),
             "recent": stats.recent_downloads(),
         }
+
+    def _handle_poll_answer(self, poll_id: str) -> None:
+        identity = self._identify()
+        if identity is None:
+            return
+        if identity.username is None:
+            self._send_json(403, {"error": "compte Navidrome requis"})
+            return
+        payload = self._read_small_json()
+        if payload is None:
+            return
+        try:
+            polls.answer(poll_id, identity.username, payload)
+        except polls.PollError as exc:
+            self._send_json(exc.status, {"error": str(exc), "code": exc.code})
+            return
+        self._send_json(200, {"ok": True})
 
     def _handle_plays(self) -> None:
         identity = self._identify()
@@ -1092,7 +1133,7 @@ class Handler(BaseHTTPRequestHandler):
         except invitations.InvitationError as exc:
             self._send_invitation_error(exc)
 
-    def _batch_owner(self) -> str | None:
+    def _account(self) -> str | None:
         """Compte Navidrome de l'appelant, ou None apres avoir repondu : une
         serie appartient a quelqu'un, l'ancienne cle partagee ne suffit pas."""
         identity = self._identify()
@@ -1105,7 +1146,7 @@ class Handler(BaseHTTPRequestHandler):
         return identity.username.lower()
 
     def _handle_create_batch(self) -> None:
-        owner = self._batch_owner()
+        owner = self._account()
         if owner is None:
             return
         payload = self._read_small_json(batches.MAX_BODY_BYTES)
@@ -1153,7 +1194,7 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_admin("DELETE", path)
             return
         if path == "/batches":
-            owner = self._batch_owner()
+            owner = self._account()
             if owner is not None:
                 batches.cancel(owner)
                 self._send_json(200, {"ok": True})
@@ -1362,6 +1403,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path.startswith("/admin/"):
             self._handle_admin("POST", self.path.split("?", 1)[0])
+            return
+
+        if self.path.startswith("/polls/") and self.path.endswith("/answer"):
+            self._handle_poll_answer(
+                self.path.removeprefix("/polls/").removesuffix("/answer")
+            )
             return
 
         if self.path == "/plays":

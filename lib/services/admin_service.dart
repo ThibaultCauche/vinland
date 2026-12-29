@@ -215,6 +215,49 @@ class Announcement {
       : null;
 }
 
+/// Question posee a tout le monde. Sans [options], la reponse est ecrite.
+class Poll {
+  Poll.fromJson(Map<String, dynamic> json)
+      : id = '${json['id']}',
+        question = '${json['question']}',
+        options = [for (final o in json['options'] as List) '$o'],
+        multiple = json['multiple'] == true,
+        allowText = json['allow_text'] == true;
+
+  final String id;
+  final String question;
+  final List<String> options;
+
+  /// Plusieurs reponses peuvent etre cochees.
+  final bool multiple;
+
+  /// Une reponse ecrite est possible, seule ou en plus des choix.
+  final bool allowText;
+}
+
+/// Reponse d'un compte ; [choices] sont des positions dans [Poll.options].
+typedef PollAnswer = ({String username, List<int> choices, String text});
+
+/// Sondage vu par l'admin, avec les reponses de chacun.
+class PollResults extends Poll {
+  PollResults.fromJson(super.json)
+      : createdAt = _epochDate(json['created_at']),
+        closed = json['closed'] == true,
+        answers = [
+          for (final a in _maps(json['answers']))
+            (
+              username: '${a['username']}',
+              choices: [for (final c in a['choices'] as List) _int(c)],
+              text: '${a['text']}',
+            ),
+        ],
+        super.fromJson();
+
+  final DateTime? createdAt;
+  final bool closed;
+  final List<PollAnswer> answers;
+}
+
 typedef ServiceHealth = ({String name, bool up});
 
 /// Espace admin (voir services/download-worker/admin.py et stats.py). Le
@@ -275,6 +318,10 @@ class AdminService {
         'unknown_user' => "Ce compte n'existe plus.",
         'is_admin' => 'Un compte administrateur ne se modifie pas ici.',
         'bad_announcement' => 'Écris un message de 500 caractères maximum.',
+        'bad_poll' => 'Ce sondage est incomplet ou trop long.',
+        'bad_answer' => "Cette réponse n'a pas été acceptée.",
+        'already_answered' => 'Tu as déjà répondu à ce sondage.',
+        'poll_closed' || 'unknown_poll' => 'Ce sondage est terminé.',
         'scan_failed' => "Navidrome n'a pas pu lancer l'analyse.",
         _ => switch (status) {
             401 || 403 => 'Réservé aux administrateurs du serveur.',
@@ -327,6 +374,39 @@ class AdminService {
   /// Annonce en cours. Ouvert a tous les comptes.
   Future<Announcement?> announcement() async => Announcement.fromJson(
       (await _call('GET', '/announcement'))['announcement']);
+
+  Future<List<PollResults>> pollResults() async => [
+        for (final p in _maps((await _call('GET', '/admin/polls'))['polls']))
+          PollResults.fromJson(p),
+      ];
+
+  Future<void> createPoll({
+    required String question,
+    List<String> options = const [],
+    bool multiple = false,
+    bool allowText = false,
+  }) =>
+      _call('POST', '/admin/polls', body: {
+        'question': question,
+        'options': options,
+        'multiple': multiple,
+        'allow_text': allowText,
+      });
+
+  Future<void> closePoll(String id) => _call('POST', '/admin/polls/$id/close');
+
+  Future<void> deletePoll(String id) => _call('DELETE', '/admin/polls/$id');
+
+  /// Sondages en cours auxquels ce compte n'a pas repondu. Ouvert a tous.
+  Future<List<Poll>> pendingPolls() async => [
+        for (final p in _maps((await _call('GET', '/polls'))['polls']))
+          Poll.fromJson(p),
+      ];
+
+  Future<void> answerPoll(String id,
+          {List<int> choices = const [], String text = ''}) =>
+      _call('POST', '/polls/$id/answer',
+          body: {'choices': choices, 'text': text});
 
   /// Joint chaque service par la meme adresse que l'app : une panne du
   /// tunnel se voit donc aussi. Quand un service est arrete, le tunnel

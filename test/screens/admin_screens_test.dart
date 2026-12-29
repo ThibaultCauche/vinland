@@ -17,6 +17,7 @@ import 'package:vinland/theme/mobile_theme.dart';
 import 'package:vinland/theme/solid_color_effect.dart';
 import 'package:vinland/widgets/announcement_banner.dart';
 import 'package:vinland/widgets/listening_notice.dart';
+import 'package:vinland/widgets/poll_banner.dart';
 
 import '../fakes/fake_app_state.dart';
 import '../fakes/fake_screen_deps.dart';
@@ -44,6 +45,13 @@ class _State extends FakeAppState {
 class _Nas {
   final calls = <String>[];
   Map<String, dynamic>? announcement;
+  final polls = <Map<String, dynamic>>[];
+
+  /// Corps du dernier appel a [path].
+  Map<String, dynamic> sent(String path) => jsonDecode(calls
+      .lastWhere((c) => c.startsWith('POST $path '))
+      .split('$path ')[1]) as Map<String, dynamic>;
+
   int status = 200;
   bool empty = false;
 
@@ -156,6 +164,10 @@ class _Nas {
           : {'id': 'a1', 'text': (jsonDecode(r.body) as Map)['text']};
       return {'announcement': announcement};
     }
+    if (path == '/w/polls' || path == '/w/admin/polls' && r.method == 'GET') {
+      return {'polls': polls};
+    }
+    if (path == '/w/polls/p1/answer') polls.clear();
     if (path == '/w/announcement') return {'announcement': announcement};
     return {'ok': true};
   }
@@ -170,6 +182,19 @@ class _Nas {
         }),
       );
 }
+
+Map<String, dynamic> _poll({
+  List<String> options = const [],
+  bool multiple = false,
+  bool allowText = false,
+}) =>
+    {
+      'id': 'p1',
+      'question': 'Quel thème ?',
+      'options': options,
+      'multiple': multiple,
+      'allow_text': allowText,
+    };
 
 void main() {
   late _Nas nas;
@@ -192,6 +217,13 @@ void main() {
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.tap(finder);
     await tester.pumpAndSettle();
+  }
+
+  Future<void> openTab(WidgetTester tester, String name) async {
+    // Les onglets defilent : le dernier est hors de l'ecran au depart.
+    await tester.ensureVisible(find.text(name));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text(name));
   }
 
   testWidgets('apercu : chiffres, evolution et changement de periode',
@@ -225,7 +257,7 @@ void main() {
 
   testWidgets('supprimer un compte exige de retaper son nom', (tester) async {
     await show(tester, AdminScreen(service: nas.service));
-    await tap(tester, find.text('Comptes'));
+    await openTab(tester, 'Comptes');
     await tap(tester, find.text('Lea'));
     expect(find.textContaining('Harder'), findsOneWidget);
     await tap(tester, find.text('Supprimer le compte'));
@@ -241,7 +273,7 @@ void main() {
   testWidgets('un compte admin ne propose ni suppression ni mot de passe',
       (tester) async {
     await show(tester, AdminScreen(service: nas.service));
-    await tap(tester, find.text('Comptes'));
+    await openTab(tester, 'Comptes');
     await tap(tester, find.text('Thibault · admin'));
     expect(find.textContaining('se gère dans Navidrome'), findsOneWidget);
     expect(find.text('Supprimer le compte'), findsNothing);
@@ -250,7 +282,7 @@ void main() {
   testWidgets('demandes : filtrer les echecs et lire la raison',
       (tester) async {
     await show(tester, AdminScreen(service: nas.service));
-    await tap(tester, find.text('Demandes'));
+    await openTab(tester, 'Demandes');
     expect(find.text('Lisztomania'), findsOneWidget);
     expect(find.text('1\u202f200'), findsOneWidget);
     expect(find.textContaining('presque plein'), findsOneWidget);
@@ -260,12 +292,16 @@ void main() {
     expect(find.text('introuvable sur YouTube'), findsOneWidget);
   });
 
-  testWidgets('serveur : service en panne visible, annonce publiee',
-      (tester) async {
+  testWidgets('serveur : service en panne visible', (tester) async {
     await show(tester, AdminScreen(service: nas.service));
-    await tap(tester, find.text('Serveur'));
+    await openTab(tester, 'Serveur');
     expect(find.text('Ne répond pas'), findsOneWidget);
     expect(find.textContaining('bientôt plein'), findsOneWidget);
+  });
+
+  testWidgets('messages : annonce publiee', (tester) async {
+    await show(tester, AdminScreen(service: nas.service));
+    await openTab(tester, 'Messages');
     await tester.enterText(find.byType(TextField), 'Coupure à 22 h');
     await tester.pump();
     await tap(tester, find.text('Publier'));
@@ -285,6 +321,119 @@ void main() {
     nas.announcement = {'id': 'a2', 'text': 'Nouveau'};
     await show(tester, banner(const Key('3')));
     expect(find.text('Nouveau'), findsOneWidget);
+  });
+
+  testWidgets('creer un sondage a choix', (tester) async {
+    await show(tester, AdminScreen(service: nas.service));
+    await openTab(tester, 'Messages');
+    await tap(tester, find.text('Nouveau sondage'));
+    Future<void> write(String label, String text) =>
+        tester.enterText(find.widgetWithText(TextField, label), text);
+    await write('Question', 'Quel thème samedi ?');
+    await write('Réponse 1', 'Disco');
+    await tap(tester, find.text('Publier'));
+    expect(find.text('Écris au moins deux réponses.'), findsOneWidget);
+    await write('Réponse 2', 'Rock');
+    await tap(tester, find.text('Ajouter une réponse'));
+    await write('Réponse 3', 'Rap');
+    await tap(tester, find.byTooltip('Retirer la réponse 2'));
+    await tap(tester, find.text("Permettre d'écrire une autre réponse"));
+    await tap(tester, find.text('Publier'));
+    expect(nas.sent('/w/admin/polls'), {
+      'question': 'Quel thème samedi ?',
+      'options': ['Disco', 'Rap'],
+      'multiple': false,
+      'allow_text': true,
+    });
+    expect(find.text('Nouveau sondage'), findsOneWidget);
+  });
+
+  testWidgets('resultats : parts, noms et reponses ecrites', (tester) async {
+    nas.polls.add({
+      ..._poll(options: ['Disco', 'Rock'], allowText: true),
+      'closed': false,
+      'answers': [
+        {
+          'username': 'Lea',
+          'choices': [0],
+          'text': ''
+        },
+        {
+          'username': 'Bob',
+          'choices': [0],
+          'text': ''
+        },
+        {'username': 'Zoe', 'choices': <int>[], 'text': 'Du jazz'},
+      ],
+    });
+    await show(tester, AdminScreen(service: nas.service));
+    await openTab(tester, 'Messages');
+    expect(find.text('En cours · 3 réponses'), findsOneWidget);
+    expect(find.text('2 · 67 %'), findsOneWidget);
+    expect(find.text('Lea, Bob'), findsOneWidget);
+    expect(find.text('Du jazz'), findsOneWidget);
+    await tap(tester, find.text('Terminer'));
+    await tap(tester, find.text('Terminer').last);
+    expect(nas.calls, contains('POST /w/admin/polls/p1/close'));
+  });
+
+  Widget pollBanner([Key? key]) =>
+      Scaffold(body: PollBanner(key: key, service: nas.service));
+
+  testWidgets('repondre par un choix, puis le sondage disparait',
+      (tester) async {
+    nas.polls.add(_poll(options: ['Disco', 'Rock']));
+    await show(tester, pollBanner());
+    await tap(tester, find.text('Répondre'));
+    expect(find.textContaining('avec ton nom'), findsOneWidget);
+    await tap(tester, find.text('Envoyer'));
+    expect(nas.calls.where((c) => c.startsWith('POST')), isEmpty);
+    await tap(tester, find.text('Disco'));
+    await tap(tester, find.text('Rock'));
+    await tap(tester, find.text('Envoyer'));
+    expect(nas.sent('/w/polls/p1/answer'), {
+      'choices': [1],
+      'text': '',
+    });
+    expect(find.text('Quel thème ?'), findsNothing);
+  });
+
+  testWidgets('repondre autre chose, ou seulement par ecrit', (tester) async {
+    nas.polls.add(_poll(options: ['Disco', 'Rock'], allowText: true));
+    await show(tester, pollBanner());
+    await tap(tester, find.text('Répondre'));
+    expect(find.byType(TextField), findsNothing);
+    await tap(tester, find.text('Autre réponse'));
+    await tester.enterText(find.byType(TextField), 'Jazz');
+    await tester.pump();
+    await tap(tester, find.text('Envoyer'));
+    expect(nas.sent('/w/polls/p1/answer'), {'choices': [], 'text': 'Jazz'});
+
+    nas.polls.add(_poll(allowText: true));
+    await show(tester, pollBanner(const Key('2')));
+    await tap(tester, find.text('Répondre'));
+    await tester.enterText(find.byType(TextField), 'Funk');
+    await tester.pump();
+    await tap(tester, find.text('Envoyer'));
+    expect(nas.sent('/w/polls/p1/answer'), {'choices': [], 'text': 'Funk'});
+  });
+
+  testWidgets('cocher plusieurs reponses', (tester) async {
+    nas.polls.add(_poll(options: ['Disco', 'Rock', 'Rap'], multiple: true));
+    await show(tester, pollBanner());
+    await tap(tester, find.text('Répondre'));
+    await tap(tester, find.text('Rap'));
+    await tap(tester, find.text('Disco'));
+    await tap(tester, find.text('Envoyer'));
+    expect(nas.sent('/w/polls/p1/answer')['choices'], unorderedEquals([0, 2]));
+  });
+
+  testWidgets('un sondage ferme ne revient pas', (tester) async {
+    nas.polls.add(_poll(allowText: true));
+    await show(tester, pollBanner(const Key('1')));
+    await tap(tester, find.byTooltip('Ne pas répondre'));
+    await show(tester, pollBanner(const Key('2')));
+    expect(find.text('Quel thème ?'), findsNothing);
   });
 
   testWidgets("l'avis sur les ecoutes se montre une fois", (tester) async {

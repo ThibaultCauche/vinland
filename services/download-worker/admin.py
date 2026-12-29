@@ -22,6 +22,7 @@ import batches
 import deletion
 import invitations
 import navidrome_auth
+import polls
 import stats
 
 MAX_ANNOUNCEMENT = 500
@@ -130,6 +131,7 @@ def delete_user(user_id: str, by: str) -> None:
     _call("DELETE", f"/api/user/{user_id}", token)
     navidrome_auth.clear_cache()
     stats.forget_user(user["userName"])
+    polls.forget_user(user["userName"])
     batches.cancel(user["userName"].lower())
     print(f"ADMIN: compte {user['userName']} supprime par {by}")
 

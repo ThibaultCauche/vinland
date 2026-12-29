@@ -45,7 +45,10 @@ chaque compte :
 - **les titres et les artistes écoutés**, combien de fois et quel jour, et
   le temps d'écoute ;
 - le nombre de titres demandés au NAS (la liste des demandes ne dit pas qui
-  les a faites).
+  les a faites) ;
+- ses réponses aux sondages, avec son nom (l'app le rappelle au moment de
+  répondre). Elles restent sur le NAS jusqu'à la suppression du sondage ou du
+  compte.
 
 L'app prévient chaque personne avant d'envoyer quoi que ce soit ; les
 écoutes d'avant ce message ne sont pas envoyées. Ces chiffres restent sur le

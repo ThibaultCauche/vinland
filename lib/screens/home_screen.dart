@@ -14,6 +14,7 @@ import 'playlist_screen.dart';
 import '../screens/missing_tracks_screen.dart';
 import '../services/music_service.dart';
 import '../widgets/announcement_banner.dart';
+import '../widgets/poll_banner.dart';
 import '../widgets/sync_status_banner.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/user_avatar.dart';
@@ -132,6 +133,7 @@ class HomeScreen extends StatelessWidget {
                   slivers: [
                     const SliverToBoxAdapter(child: SyncStatusBanner()),
                     const SliverToBoxAdapter(child: AnnouncementBanner()),
+                    const SliverToBoxAdapter(child: PollBanner()),
                     _buildSectionTitle('Récemment écouté'),
                     _buildRecentlyPlayed(state),
                     const SliverToBoxAdapter(child: MoodChips()),
