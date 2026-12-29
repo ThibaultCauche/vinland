@@ -32,7 +32,7 @@ routes /maintenance/* sont reservees aux comptes admin de Navidrome. L'ancienne
 cle partagee X-Api-Key reste acceptee pendant la transition
 (ACCEPT_LEGACY_API_KEY) pour les telechargements et imports seulement.
 
-Routes (toutes sauf /healthz authentifiees) :
+Routes (toutes authentifiees sauf /healthz et /invite/) :
   GET  /healthz                          -> 200 ok
   POST /downloads                         -> cree un job {"artist": str, "title": str, "album": str|null}
                                               reponse {"job_id": str, "status": "queued"}
@@ -58,6 +58,15 @@ Routes (toutes sauf /healthz authentifiees) :
                                               tags via MusicBrainz) sur TOUTE la bibliotheque,
                                               pas seulement les nouveaux telechargements ;
                                               reponse {"job_id": str, "status": "queued"}
+  POST /invitations                       -> (admin) cree une invitation a ouvrir un
+                                              compte {"server_url": str, "label": str} ;
+                                              voir invitations.py
+  GET  /invitations                       -> (admin) invitations en attente
+  DELETE /invitations/<id>                -> (admin) annule une invitation
+  GET  /invite/<code>                     -> page web de l'invitation (sans compte)
+  GET  /invite/<code>/info                -> la meme chose en JSON (sans compte)
+  POST /invite/<code>                     -> cree le compte {"username": str,
+                                              "password": str} (sans compte)
   GET  /maintenance/tag-scan/<job_id>     -> statut d'un scan de tags ({"status", "stage",
                                               "summary", "error"} -- meme forme que
                                               GET /downloads/<job_id>)
@@ -119,6 +128,7 @@ from pathlib import Path
 
 import beets_tagger
 import deletion
+import invitations
 import lidarr
 import loudness
 import navidrome_auth
@@ -744,10 +754,17 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         path = self.path.split("?", 1)[0]
-        if path.startswith("/maintenance/"):
+        if path.startswith("/invite/"):
+            self._handle_invite_get(path.removeprefix("/invite/"))
+            return
+        if path.startswith("/maintenance/") or path == "/invitations":
             if not self._require_admin():
                 return
         elif self._identify() is None:
+            return
+
+        if path == "/invitations":
+            self._send_json(200, {"invitations": invitations.list_pending()})
             return
 
         if path == "/downloads":
@@ -797,6 +814,97 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self._send_json(404, {"error": "not found"})
+
+    def _read_small_json(self) -> dict | None:
+        """Corps JSON (objet) d'une petite requete, ou None apres avoir
+        repondu 400."""
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self._send_json(400, {"error": f"body must be 1..{MAX_BODY_BYTES} bytes"})
+            return None
+        try:
+            payload = json.loads(self.rfile.read(length))
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "invalid JSON body"})
+            return None
+        return payload
+
+    def _send_invitation_error(self, exc: invitations.InvitationError) -> None:
+        self._send_json(exc.status, {"error": str(exc), "code": exc.code})
+
+    def _handle_invite_get(self, rest: str) -> None:
+        code, _, suffix = rest.partition("/")
+        if suffix == "info":
+            try:
+                self._send_json(200, invitations.describe(code))
+            except invitations.InvitationError as exc:
+                self._send_invitation_error(exc)
+            return
+        if suffix:
+            self._send_json(404, {"error": "not found"})
+            return
+        status, page = invitations.page(code)
+        body = page.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        # Le code est dans l'adresse : ne pas le donner au site suivant.
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'"
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle_invite_accept(self, code: str) -> None:
+        payload = self._read_small_json()
+        if payload is None:
+            return
+        username = payload.get("username")
+        password = payload.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            self._send_json(400, {"error": "'username' and 'password' are required"})
+            return
+        try:
+            self._send_json(201, invitations.accept(code, username, password))
+        except invitations.InvitationError as exc:
+            self._send_invitation_error(exc)
+
+    def _handle_create_invitation(self) -> None:
+        identity = self._identify()
+        if identity is None:
+            return
+        if not identity.is_admin:
+            self._send_json(403, {"error": "reserve aux administrateurs Navidrome"})
+            return
+        payload = self._read_small_json()
+        if payload is None:
+            return
+        try:
+            created = invitations.create(
+                identity.username,
+                str(payload.get("server_url") or ""),
+                str(payload.get("label") or ""),
+            )
+        except invitations.InvitationError as exc:
+            self._send_invitation_error(exc)
+            return
+        self._send_json(201, created)
+
+    def do_DELETE(self):
+        path = self.path.split("?", 1)[0]
+        if not path.startswith("/invitations/"):
+            self._send_json(404, {"error": "not found"})
+            return
+        if not self._require_admin():
+            return
+        if invitations.revoke(path.removeprefix("/invitations/")):
+            self._send_json(200, {"ok": True})
+        else:
+            self._send_json(404, {"error": "unknown invitation"})
 
     def _handle_deletion_candidates(self) -> None:
         if not deletion._navidrome_creds_configured():
@@ -996,6 +1104,14 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_import_upload()
             return
 
+        if self.path.startswith("/invite/"):
+            self._handle_invite_accept(self.path.removeprefix("/invite/"))
+            return
+
+        if self.path == "/invitations":
+            self._handle_create_invitation()
+            return
+
         if self.path != "/downloads":
             self._send_json(404, {"error": "not found"})
             return
@@ -1068,7 +1184,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(202, {"job_id": job_id, "status": "queued"})
 
     def log_message(self, format, *args):
-        sys.stderr.write(f"{self.address_string()} - {format % args}\n")
+        # Un code d'invitation encore valable ne doit pas trainer dans les logs.
+        line = re.sub(r"/invite/[^/\s]+", "/invite/***", format % args)
+        sys.stderr.write(f"{self.address_string()} - {line}\n")
 
 
 def main():
