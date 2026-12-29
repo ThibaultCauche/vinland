@@ -249,6 +249,13 @@ class AppState extends ChangeNotifier
   // de chercher l'element vise (voir DeepLinkService._waitUntilReady).
   bool get isNavidromeConnected => _navidrome.isConnected;
   String? get userName => _navidrome.username;
+
+  /// Adresse du serveur, a transmettre aux personnes invitees.
+  String? get serverUrl => _navidrome.baseUrl;
+
+  /// Voir NavidromeService.fetchIsAdmin.
+  Future<bool> fetchIsServerAdmin() => _navidrome.fetchIsAdmin();
+
   String? get navidromeUrl => _navidrome.baseUrl;
   String? get currentUserId => _navidrome.username;
   @override

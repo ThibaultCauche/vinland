@@ -6,6 +6,7 @@ import '../providers/app_state.dart';
 import 'streaming_import_screen.dart';
 import 'bluetooth_trusted_devices_screen.dart';
 import 'feedback_screen.dart';
+import 'invite_people_screen.dart';
 import '../services/download_worker_service.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_bar_safe_area.dart';
@@ -71,11 +72,13 @@ class SettingsScreen extends StatelessWidget {
                         builder: (_) => const PersonalizationScreen()),
                   ),
                 ),
+                if (downloadWorker.isConfigured) const _InviteTile(),
                 _buildSection('Bibliothèque'),
                 _buildTile(
                   icon: Icons.upload_file,
-                  title: 'Importer likes (CSV / JSON)',
-                  subtitle: 'Spotify, YouTube Music, etc.',
+                  title: 'Importer ma musique',
+                  subtitle: 'Playlists et titres likés de Spotify, Deezer, '
+                      'YouTube Music',
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -474,6 +477,42 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// « Inviter quelqu'un », seulement pour les comptes admin du serveur : les
+/// autres n'en ont pas le droit, inutile de le leur montrer.
+class _InviteTile extends StatefulWidget {
+  const _InviteTile();
+
+  @override
+  State<_InviteTile> createState() => _InviteTileState();
+}
+
+class _InviteTileState extends State<_InviteTile> {
+  late final Future<bool> _isAdmin =
+      context.read<AppState>().fetchIsServerAdmin();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _isAdmin,
+      builder: (context, snapshot) {
+        if (snapshot.data != true) return const SizedBox.shrink();
+        return ListTile(
+          leading: const Icon(Icons.person_add, color: Colors.white54),
+          title: const Text('Inviter quelqu\'un',
+              style: TextStyle(color: Colors.white)),
+          subtitle: const Text('Un lien pour créer son compte',
+              style: TextStyle(color: Colors.white54)),
+          trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const InvitePeopleScreen()),
+          ),
+        );
+      },
     );
   }
 }

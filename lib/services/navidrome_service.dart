@@ -193,6 +193,21 @@ class NavidromeService {
     return await _authenticate();
   }
 
+  /// Vrai si le compte connecte administre le serveur (peut inviter). Faux
+  /// aussi quand le serveur ne repond pas.
+  Future<bool> fetchIsAdmin() async {
+    if (!isConnected) return false;
+    try {
+      final data = await _client
+          .get('getUser.view', params: {'username': _username ?? ''});
+      final user = data['user'];
+      return user is Map && user['adminRole'] == true;
+    } on SubsonicException catch (e) {
+      debugPrint('fetchIsAdmin error: $e');
+      return false;
+    }
+  }
+
   bool get usesApiKey => _apiKey != null;
 
   /// Pose des identifiants sans passer par le stockage securise (absent des
