@@ -11,6 +11,7 @@ import '../models/track.dart';
 import '../widgets/artist_avatar.dart';
 import '../widgets/playlist_cover.dart';
 import '../widgets/smooth_scroll.dart';
+import '../widgets/announcement_banner.dart';
 import '../widgets/sync_status_banner.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/mood_chips.dart';
@@ -143,6 +144,7 @@ class _DesktopHomeViewState extends State<DesktopHomeView> {
             // que pour l'etat d'erreur (NAS injoignable), qui merite d'etre
             // vu et a un bouton "Reessayer".
             if (!isSyncing) const SyncStatusBanner(),
+            const AnnouncementBanner(),
             if (recentPlays.isNotEmpty) ...[
               _recentPlayGrid(context, state, recentPlays),
               const SizedBox(height: 8),

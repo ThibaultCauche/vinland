@@ -38,9 +38,23 @@ plus.
 
 ## Et Thibault ?
 
-Thibault administre le serveur : techniquement, l'administrateur d'un
-serveur Navidrome peut voir toutes les playlists et l'historique de
-lecture enregistré par Navidrome. C'est bon à savoir.
+Thibault administre le serveur. Dans l'espace admin de l'app, il voit pour
+chaque compte :
+
+- la date de dernière connexion et de création ;
+- **les titres et les artistes écoutés**, combien de fois et quel jour, et
+  le temps d'écoute ;
+- le nombre de titres demandés au NAS (la liste des demandes ne dit pas qui
+  les a faites).
+
+L'app prévient chaque personne avant d'envoyer quoi que ce soit ; les
+écoutes d'avant ce message ne sont pas envoyées. Ces chiffres restent sur le
+NAS, sont effacés après 400 jours, et disparaissent avec le compte. L'heure
+n'est comptée que pour tout le serveur ensemble, sans nom. Les réglages de
+partage avec les amis n'y changent rien.
+
+Il peut aussi changer un mot de passe oublié, mais jamais lire l'ancien.
+Comme tout administrateur de Navidrome, il peut enfin voir les playlists.
 
 ## Hors de Vinland
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
+import 'admin/admin_screen.dart';
 import 'streaming_import_screen.dart';
 import 'bluetooth_trusted_devices_screen.dart';
 import 'feedback_screen.dart';
@@ -72,7 +73,7 @@ class SettingsScreen extends StatelessWidget {
                         builder: (_) => const PersonalizationScreen()),
                   ),
                 ),
-                if (downloadWorker.isConfigured) const _InviteTile(),
+                if (downloadWorker.isConfigured) const _AdminTiles(),
                 _buildSection('Bibliothèque'),
                 _buildTile(
                   icon: Icons.upload_file,
@@ -171,6 +172,14 @@ class SettingsScreen extends StatelessWidget {
                       'Visible dans l\'onglet Amis des autres comptes de ce serveur',
                   value: state.shareNowPlayingWithFriends,
                   onChanged: (v) => state.setShareNowPlayingWithFriends(v),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    "L'administrateur du serveur voit toujours ce que tu "
+                    'écoutes, quels que soient ces réglages.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
                 ),
                 if (defaultTargetPlatform == TargetPlatform.android) ...[
                   _buildSection('Bluetooth'),
@@ -481,16 +490,16 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-/// « Inviter quelqu'un », seulement pour les comptes admin du serveur : les
-/// autres n'en ont pas le droit, inutile de le leur montrer.
-class _InviteTile extends StatefulWidget {
-  const _InviteTile();
+/// Espace admin et invitations, seulement pour les comptes admin du serveur :
+/// les autres n'en ont pas le droit, inutile de le leur montrer.
+class _AdminTiles extends StatefulWidget {
+  const _AdminTiles();
 
   @override
-  State<_InviteTile> createState() => _InviteTileState();
+  State<_AdminTiles> createState() => _AdminTilesState();
 }
 
-class _InviteTileState extends State<_InviteTile> {
+class _AdminTilesState extends State<_AdminTiles> {
   late final Future<bool> _isAdmin =
       context.read<AppState>().fetchIsServerAdmin();
 
@@ -500,19 +509,23 @@ class _InviteTileState extends State<_InviteTile> {
       future: _isAdmin,
       builder: (context, snapshot) {
         if (snapshot.data != true) return const SizedBox.shrink();
-        return ListTile(
-          leading: const Icon(Icons.person_add, color: Colors.white54),
-          title: const Text('Inviter quelqu\'un',
-              style: TextStyle(color: Colors.white)),
-          subtitle: const Text('Un lien pour créer son compte',
-              style: TextStyle(color: Colors.white54)),
-          trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const InvitePeopleScreen()),
-          ),
-        );
+        return Column(children: [
+          _tile(Icons.insights, 'Espace admin',
+              'Statistiques, comptes, demandes, serveur', const AdminScreen()),
+          _tile(Icons.person_add, 'Inviter quelqu\'un',
+              'Un lien pour créer son compte', const InvitePeopleScreen()),
+        ]);
       },
     );
   }
+
+  Widget _tile(IconData icon, String title, String subtitle, Widget screen) =>
+      ListTile(
+        leading: Icon(icon, color: Colors.white54),
+        title: Text(title, style: const TextStyle(color: Colors.white)),
+        subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54)),
+        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+        onTap: () =>
+            Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
+      );
 }

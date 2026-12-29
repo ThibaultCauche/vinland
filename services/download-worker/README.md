@@ -203,6 +203,17 @@ Un code sert une fois et expire au bout de 7 jours. Seule son empreinte
 SHA-256 est gardée, dans `<MUSIC_DIR>/.vinland/invitations.json`, et il est
 masqué dans les journaux.
 
+## Espace admin
+
+Routes `/admin/*` (compte admin de Navidrome seulement) : `admin.py` pour les
+comptes, l'état du serveur et l'annonce, `stats.py` pour les écoutes. La
+liste est en tête de `server.py`. Rien à régler, mêmes identifiants que les
+invitations.
+
+L'app envoie les écoutes de chaque compte (`POST /plays`). Elles sont gardées
+en totaux par jour dans `<MUSIC_DIR>/.vinland/stats.db`, 400 jours au plus.
+Un compte admin ne peut être ni supprimé ni modifié par ces routes.
+
 ## Volume égalisé (ReplayGain)
 
 Après chaque téléchargement ou import, `loudness.py` mesure le volume perçu

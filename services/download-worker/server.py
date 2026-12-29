@@ -67,6 +67,20 @@ Routes (toutes authentifiees sauf /healthz et /invite/) :
   GET  /invite/<code>/info                -> la meme chose en JSON (sans compte)
   POST /invite/<code>                     -> cree le compte {"username": str,
                                               "password": str} (sans compte)
+  POST /plays                             -> ecoutes du compte {"plays": [{"id", "title",
+                                              "artist", "seconds", "day", "hour"}]} ;
+                                              voir stats.py pour ce qui en est garde
+  GET  /announcement                      -> annonce en cours {"announcement": {...}|null}
+  GET  /admin/overview?days=30            -> (admin) totaux, courbes et classements
+  GET  /admin/users?days=30               -> (admin) comptes et leur activite
+  GET  /admin/users/<id>/activity?days=30 -> (admin) ce que ce compte ecoute
+  POST /admin/users/<id>/password         -> (admin) nouveau mot de passe {"password": str}
+  DELETE /admin/users/<id>                -> (admin) supprime le compte
+  GET  /admin/downloads                   -> (admin) demandes en cours et passees
+  GET  /admin/server                      -> (admin) bibliotheque, analyse, disque
+  POST /admin/scan                        -> (admin) relance l'analyse de Navidrome
+  POST /admin/announcement                -> (admin) publie une annonce {"text": str}
+  DELETE /admin/announcement              -> (admin) retire l'annonce
   GET  /maintenance/tag-scan/<job_id>     -> statut d'un scan de tags ({"status", "stage",
                                               "summary", "error"} -- meme forme que
                                               GET /downloads/<job_id>)
@@ -126,12 +140,14 @@ from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import admin
 import beets_tagger
 import deletion
 import invitations
 import lidarr
 import loudness
 import navidrome_auth
+import stats
 
 try:
     from mutagen import File as MutagenFile
@@ -139,6 +155,7 @@ except ImportError:  # pragma: no cover - requirements.txt le garantit en prod
     MutagenFile = None
 
 MAX_BODY_BYTES = 16 * 1024  # une requete de telechargement est juste du texte
+MAX_PLAYS_BODY_BYTES = 256 * 1024
 MAX_IMPORT_BODY_BYTES = int(
     os.environ.get("MAX_IMPORT_BODY_BYTES", str(500 * 1024 * 1024))
 )
@@ -714,6 +731,32 @@ def _run_job(
     _finish_job_success(job_id, result_files, source=tool)
 
 
+def _run_job_and_record(
+    job_id: str, artist: str, title: str, album: str | None, url: str | None
+) -> None:
+    """_run_job, puis une trace durable du resultat pour l'espace admin
+    (_jobs est perdu au redemarrage)."""
+    try:
+        _run_job(job_id, artist, title, album, url)
+    except Exception as exc:  # noqa: BLE001 - sinon le job resterait « en cours »
+        print(f"DOWNLOAD error: {exc}", file=sys.stderr)
+        with _jobs_lock:
+            _jobs[job_id].update(
+                status="failed", stage="failed", error=str(exc), finished_at=time.time()
+            )
+    with _jobs_lock:
+        job = dict(_jobs[job_id])
+    _record_quietly(stats.record_download_result, job)
+
+
+def _record_quietly(record, *args) -> None:
+    """Un compteur rate ne doit jamais faire echouer un telechargement."""
+    try:
+        record(*args)
+    except Exception as exc:  # noqa: BLE001
+        print(f"STATS error (ignore): {exc}", file=sys.stderr)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "VinlandDownloadWorker/1.0"
 
@@ -725,18 +768,18 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(401, {"error": "authentification Navidrome requise"})
         return identity
 
-    def _require_admin(self) -> bool:
+    def _require_admin(self) -> navidrome_auth.Identity | None:
         """Routes de maintenance : un compte admin de Navidrome seulement.
         L'ancienne cle partagee (lisible dans l'APK public) n'y donne plus
         acces : elle permettait a n'importe qui de mettre la bibliotheque a
         la corbeille ou de faire reecrire tous les tags."""
         identity = self._identify()
         if identity is None:
-            return False
+            return None
         if not identity.is_admin:
             self._send_json(403, {"error": "reserve aux administrateurs Navidrome"})
-            return False
-        return True
+            return None
+        return identity
 
     def _send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode("utf-8")
@@ -757,6 +800,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/invite/"):
             self._handle_invite_get(path.removeprefix("/invite/"))
             return
+        if path.startswith("/admin/"):
+            self._handle_admin("GET", path)
+            return
         if path.startswith("/maintenance/") or path == "/invitations":
             if not self._require_admin():
                 return
@@ -765,6 +811,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/invitations":
             self._send_json(200, {"invitations": invitations.list_pending()})
+            return
+
+        if path == "/announcement":
+            self._send_json(200, {"announcement": admin.announcement()})
             return
 
         if path == "/downloads":
@@ -815,12 +865,110 @@ class Handler(BaseHTTPRequestHandler):
 
         self._send_json(404, {"error": "not found"})
 
-    def _read_small_json(self) -> dict | None:
+    def _query_days(self) -> int:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            days = int(query.get("days", ["30"])[0])
+        except ValueError:
+            days = 30
+        return max(1, min(days, 365))
+
+    def _handle_admin(self, method: str, path: str) -> None:
+        identity = self._require_admin()
+        if identity is None:
+            return
+        try:
+            result = self._admin_route(method, path, identity.username)
+        except admin.AdminError as exc:
+            self._send_json(exc.status, {"error": str(exc), "code": exc.code})
+            return
+        if result is not None:
+            self._send_json(200, result)
+
+    def _admin_route(self, method: str, path: str, by: str) -> dict | None:
+        """Reponse de la route, ou None si une erreur est deja partie."""
+        parts = path.strip("/").split("/")[1:]
+        match (method, parts):
+            case ("GET", ["overview"]):
+                return stats.overview(self._query_days())
+            case ("GET", ["users"]):
+                return {"users": admin.list_users(self._query_days())}
+            case ("GET", ["users", user_id, "activity"]):
+                return admin.user_activity(user_id, self._query_days())
+            case ("POST", ["users", user_id, "password"]):
+                payload = self._read_small_json()
+                if payload is None:
+                    return None
+                admin.reset_password(user_id, str(payload.get("password") or ""), by)
+                return {"ok": True}
+            case ("DELETE", ["users", user_id]):
+                admin.delete_user(user_id, by)
+                return {"ok": True}
+            case ("GET", ["downloads"]):
+                return self._admin_downloads()
+            case ("GET", ["server"]):
+                return admin.server_state()
+            case ("POST", ["scan"]):
+                started, message = _trigger_navidrome_scan()
+                if not started:
+                    raise admin.AdminError(502, "scan_failed", message)
+                return {"ok": True}
+            case ("POST", ["announcement"]):
+                payload = self._read_small_json()
+                if payload is None:
+                    return None
+                return {
+                    "announcement": admin.publish_announcement(
+                        str(payload.get("text") or "")
+                    )
+                }
+            case ("DELETE", ["announcement"]):
+                admin.remove_announcement()
+                return {"ok": True}
+        self._send_json(404, {"error": "not found"})
+        return None
+
+    def _admin_downloads(self) -> dict:
+        with _jobs_lock:
+            active = [
+                {
+                    "id": j["job_id"],
+                    "artist": j["artist"],
+                    "title": j["title"],
+                    "status": j["status"],
+                    "stage": j["stage"],
+                    "created_at": j["created_at"],
+                }
+                for j in _jobs.values()
+                if j["status"] in ("queued", "running")
+            ]
+        active.sort(key=lambda j: j["created_at"])
+        return {"active": active, "recent": stats.recent_downloads()}
+
+    def _handle_plays(self) -> None:
+        identity = self._identify()
+        if identity is None:
+            return
+        if identity.username is None:
+            self._send_json(403, {"error": "compte Navidrome requis"})
+            return
+        payload = self._read_small_json(MAX_PLAYS_BODY_BYTES)
+        if payload is None:
+            return
+        plays = payload.get("plays")
+        if not isinstance(plays, list) or len(plays) > stats.MAX_PLAYS_PER_REQUEST:
+            self._send_json(
+                400, {"error": f"'plays': {stats.MAX_PLAYS_PER_REQUEST} max"}
+            )
+            return
+        self._send_json(200, {"counted": stats.record_plays(identity.username, plays)})
+
+    def _read_small_json(self, limit: int = MAX_BODY_BYTES) -> dict | None:
         """Corps JSON (objet) d'une petite requete, ou None apres avoir
         repondu 400."""
         length = int(self.headers.get("Content-Length", 0))
-        if length <= 0 or length > MAX_BODY_BYTES:
-            self._send_json(400, {"error": f"body must be 1..{MAX_BODY_BYTES} bytes"})
+        if length <= 0 or length > limit:
+            self._send_json(400, {"error": f"body must be 1..{limit} bytes"})
             return None
         try:
             payload = json.loads(self.rfile.read(length))
@@ -896,6 +1044,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = self.path.split("?", 1)[0]
+        if path.startswith("/admin/"):
+            self._handle_admin("DELETE", path)
+            return
         if not path.startswith("/invitations/"):
             self._send_json(404, {"error": "not found"})
             return
@@ -1098,6 +1249,14 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_run_tag_scan()
             return
 
+        if self.path.startswith("/admin/"):
+            self._handle_admin("POST", self.path.split("?", 1)[0])
+            return
+
+        if self.path == "/plays":
+            self._handle_plays()
+            return
+
         if self.path == "/imports":
             if self._identify() is None:
                 return
@@ -1178,8 +1337,11 @@ class Handler(BaseHTTPRequestHandler):
                     del _jobs[oldest["job_id"]]
                     _job_owner.pop(oldest["job_id"], None)
 
+        _record_quietly(stats.record_download_request, owner)
         threading.Thread(
-            target=_run_job, args=(job_id, artist, title, album, url), daemon=True
+            target=_run_job_and_record,
+            args=(job_id, artist, title, album, url),
+            daemon=True,
         ).start()
         self._send_json(202, {"job_id": job_id, "status": "queued"})
 

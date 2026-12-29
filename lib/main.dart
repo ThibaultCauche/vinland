@@ -38,6 +38,7 @@ import 'controllers/tiktok_share_controller.dart';
 import 'controllers/artist_controller.dart';
 import 'controllers/podcast_controller.dart';
 import 'services/podcast_adapters.dart';
+import 'services/play_reporter.dart';
 import 'services/podcast_service.dart';
 import 'services/artist_follow_adapters.dart';
 import 'services/profile_mirror.dart';
@@ -47,6 +48,7 @@ import 'services/tiktok/app_state_tiktok_library.dart';
 import 'services/tiktok/shared_text_inbox.dart';
 import 'services/tiktok/tiktok_resolver.dart';
 import 'services/audio_visualizer.dart';
+import 'widgets/listening_notice.dart';
 import 'widgets/sharing_consent_dialog.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/bottom_nav.dart';
@@ -324,6 +326,12 @@ Future<void> main() async {
         },
       ),
     )..onNotice = showAppMessage;
+    // Totaux d'ecoute de l'espace admin. Le premier envoi attend la
+    // connexion et la fin du chargement.
+    final playReporter = PlayReporter(
+        account: () => appState.userName, history: appState.listeningHistory)
+      ..schedule(const Duration(seconds: 30));
+    appState.onTrackPlayed = playReporter.schedule;
     final sharedInbox = SharedTextInbox();
     Future<void> drainSharedInbox() async {
       for (final text in await sharedInbox.takePending()) {
@@ -336,6 +344,7 @@ Future<void> main() async {
     AppLifecycleListener(
         onResume: () {
           unawaited(drainSharedInbox());
+          playReporter.schedule();
           // Abonnements changes sur un autre appareil entre-temps.
           unawaited(artists.pullProfile());
           unawaited(podcasts.pullProfile());
@@ -469,17 +478,19 @@ class AppShell extends StatelessWidget {
         final state = context.read<AppState>();
 
         return SharingConsentGate(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              if (_isDesktopLayout(constraints.maxWidth)) {
-                return const DesktopAppShell();
-              }
-              return _MobileAppShell(
-                currentTab: currentTab,
-                currentOverlay: currentOverlay,
-                state: state,
-              );
-            },
+          child: ListeningNoticeGate(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (_isDesktopLayout(constraints.maxWidth)) {
+                  return const DesktopAppShell();
+                }
+                return _MobileAppShell(
+                  currentTab: currentTab,
+                  currentOverlay: currentOverlay,
+                  state: state,
+                );
+              },
+            ),
           ),
         );
       },
