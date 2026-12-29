@@ -269,7 +269,8 @@ class PlayerPartyPlayback implements PartyPlayback {
 
   @override
   Future<void> play(PartySong song) {
-    _upNext = null;
+    // Un titre deja place « ensuite » survivrait au changement de titre.
+    setUpNext(null);
     return _playTrack(trackForPartySong(song, _find));
   }
 

@@ -185,8 +185,9 @@ void main() {
       await pumpEventQueue();
 
       expect(bob.jamService.sentCommands, ['queue_add:d']);
-      expect(alice.player.queue.map((t) => t.id), ['b', 'd']);
-      expect(bob.player.queue.map((t) => t.id), ['b', 'd'],
+      expect(alice.player.queue.map((t) => t.id), ['d', 'b']);
+      expect(alice.player.chosenQueueCount, 1);
+      expect(bob.player.queue.map((t) => t.id), ['d', 'b'],
           reason: 'ajout local en attendant le prochain battement');
     });
   });
@@ -347,6 +348,19 @@ void main() {
       expect(phone.jam.isPersonalSyncHost, isTrue);
       expect(pc.jam.isPersonalSyncParticipant, isTrue);
       expect(phone.jamService.sentCommands, isNot(contains('play_track:b')));
+    });
+
+    test('"Reprendre ici" garde les titres choisis sur le PC', () async {
+      final (pc, phone) = await personalSync();
+      pc.player.addToQueue(d);
+      pc.jam.broadcastState();
+      await pumpEventQueue();
+
+      await phone.jam.takeOverPersonalSync();
+      await pumpEventQueue();
+
+      expect(phone.player.queue.map((t) => t.id), ['d', 'b', 'c', 'd']);
+      expect(phone.player.chosenQueueCount, 1);
     });
 
     test('"Reprendre ici" reprend aussi la file d\'attente du PC', () async {

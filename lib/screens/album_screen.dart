@@ -11,6 +11,7 @@ import '../services/discovery_service.dart';
 import '../services/download_worker_service.dart';
 import '../services/deep_link_service.dart';
 import '../features/album/album_model.dart';
+import '../widgets/swipe_to_queue.dart';
 import '../widgets/add_to_playlist_dialog.dart';
 import '../widgets/missing_tracks_button.dart';
 import '../features/shared/download_waiters.dart';
@@ -635,72 +636,76 @@ class _AlbumTrackTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 32,
-              child: isPlaying
-                  ? const Icon(Icons.graphic_eq,
-                      color: Color(0xFF1DB954), size: 16)
-                  : Text(
-                      '${index + 1}',
+    return SwipeToQueue(
+      track: track,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 32,
+                child: isPlaying
+                    ? const Icon(Icons.graphic_eq,
+                        color: Color(0xFF1DB954), size: 16)
+                    : Text(
+                        '${index + 1}',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 14,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      style: TextStyle(
+                        color:
+                            isPlaying ? const Color(0xFF1DB954) : Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.3,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      track.artist,
                       style: const TextStyle(
                         color: Colors.white54,
-                        fontSize: 14,
+                        fontSize: 12,
                       ),
-                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    style: TextStyle(
-                      color: isPlaying ? const Color(0xFF1DB954) : Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -0.3,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    track.artist,
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 12,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            if (track.isLiked)
-              const Padding(
-                padding: EdgeInsets.only(right: 4),
-                child: Icon(
-                  Icons.favorite,
-                  color: Color(0xFF1DB954),
-                  size: 16,
+                  ],
                 ),
               ),
-            IconButton(
-              icon:
-                  const Icon(Icons.more_vert, color: Colors.white54, size: 20),
-              onPressed: onMore,
-              splashRadius: 20,
-            ),
-          ],
+              if (track.isLiked)
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Icon(
+                    Icons.favorite,
+                    color: Color(0xFF1DB954),
+                    size: 16,
+                  ),
+                ),
+              IconButton(
+                icon: const Icon(Icons.more_vert,
+                    color: Colors.white54, size: 20),
+                onPressed: onMore,
+                splashRadius: 20,
+              ),
+            ],
+          ),
         ),
       ),
     );

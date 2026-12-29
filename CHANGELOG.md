@@ -37,6 +37,9 @@ commit.
   le téléphone pour écouter sans réseau, sans télécharger tous les likes,
   sont les mêmes sur tous les appareils et ont leur filtre dans « Titres
   likés ».
+- Glisser un titre vers la droite l'ajoute à la file d'attente. Elle sépare
+  maintenant « Ta file d'attente » (les titres choisis, joués d'abord et
+  gardés quand on lance autre chose) et « Suite automatique ».
 - Mot de passe oublié : un admin envoie un lien pour en choisir un nouveau.
   « Changer mon mot de passe » dans les paramètres.
 - Publier une version depuis un téléphone : bouton « Run workflow » de
@@ -49,6 +52,8 @@ commit.
 - Sur téléphone, une playlist s'affiche dans son ordre, plus dans celui de
   la bibliothèque.
 - Importer des titres likés garde leur ordre d'origine.
+- File d'attente : un titre retiré ou déplacé restait affiché à son ancienne
+  place.
 - Après un super-like, l'appui suivant sur le cœur ne faisait rien.
 - NAS : deux téléchargements en même temps ne mélangent plus leurs fichiers.
 - NAS : la mesure du volume à chaque téléchargement, déjà installée sur le

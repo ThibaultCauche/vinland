@@ -132,6 +132,7 @@ class JamController extends ChangeNotifier {
   /// File d'attente de l'appareil hote (titres a venir), recue avec son
   /// etat : reprise par « Reprendre ici » (voir takeOverPersonalSync).
   List<Track> remoteQueue = const [];
+  int _remoteQueueChosen = 0;
   bool get isPersonalSyncParticipant =>
       _personalSyncMode && isActive && !isHost;
   bool get isPersonalSyncHost => _personalSyncMode && isHost;
@@ -389,6 +390,9 @@ class JamController extends ChangeNotifier {
 
   Future<void> leaveSession() async {
     final wasHost = isHost;
+    // Les titres choisis par l'hote ne sont pas les notres : ils ne doivent
+    // pas rester devant le prochain album lance ici.
+    if (isActive && !wasHost) _playback.replaceQueue(_playback.queue);
     await _closeSession();
     if (wasHost && _playback.currentTrack != null) onHostingChanged?.call();
     _notify();
@@ -425,6 +429,7 @@ class JamController extends ChangeNotifier {
   /// broadcastState) : evite de rerepeter potentiellement des milliers
   /// d'ids a chaque battement quand elle n'a pas change.
   List<String>? _lastBroadcastQueueIds;
+  int _lastBroadcastChosen = 0;
 
   /// Diffuse l'etat de lecture local aux participants. Sans effet tant qu'on
   /// n'heberge pas : AppState l'appelle a chaque evenement du moteur audio.
@@ -433,8 +438,13 @@ class JamController extends ChangeNotifier {
     final track = _playback.currentTrack;
     if (track == null) return;
     final currentQueueIds = _playback.queue.map((t) => t.id).toList();
-    final queueChanged = !listEquals(_lastBroadcastQueueIds, currentQueueIds);
-    if (queueChanged) _lastBroadcastQueueIds = currentQueueIds;
+    final chosen = _playback.chosenQueueCount;
+    final queueChanged = chosen != _lastBroadcastChosen ||
+        !listEquals(_lastBroadcastQueueIds, currentQueueIds);
+    if (queueChanged) {
+      _lastBroadcastQueueIds = currentQueueIds;
+      _lastBroadcastChosen = chosen;
+    }
     // Position reellement entendue : celle du lecteur moins la latence de
     // la sortie audio de l'hote (voir JamSyncSettings). Chaque participant
     // ajoute ensuite la sienne (voir _applyJamState).
@@ -446,6 +456,7 @@ class JamController extends ChangeNotifier {
       isPlaying: _playback.isPlaying,
       deviceName: _deviceLabel,
       queueIds: queueChanged ? currentQueueIds : null,
+      queueChosen: chosen,
     );
   }
 
@@ -503,12 +514,21 @@ class JamController extends ChangeNotifier {
       if (msg.isPlaying) _logDrift(drift, action);
       await _playback.setPlaying(msg.isPlaying);
       if (msg.queueIds != null) {
-        _playback.replaceQueue(
-            msg.queueIds!.map(_tracks.findById).whereType<Track>().toList());
+        final (tracks, chosen) = _receivedQueue(msg);
+        _playback.replaceQueue(tracks, chosen: chosen);
       }
     } finally {
       _applyingJamState = false;
     }
+  }
+
+  /// File recue, limitee aux titres connus ici, et combien des premiers ont
+  /// ete choisis a la main.
+  (List<Track>, int) _receivedQueue(JamStateMessage msg) {
+    List<Track> known(Iterable<String> ids) =>
+        ids.map(_tracks.findById).whereType<Track>().toList();
+    final ids = msg.queueIds!;
+    return (known(ids), known(ids.take(msg.queueChosen)).length);
   }
 
   Future<void> _setSpeed(double speed) async {
@@ -613,8 +633,9 @@ class JamController extends ChangeNotifier {
     remotePosition = Duration(milliseconds: msg.positionMs);
     // L'hote n'envoie sa file que quand elle change : on garde la derniere.
     if (msg.queueIds != null) {
-      remoteQueue =
-          msg.queueIds!.map(_tracks.findById).whereType<Track>().toList();
+      final (tracks, chosen) = _receivedQueue(msg);
+      remoteQueue = tracks;
+      _remoteQueueChosen = chosen;
     }
     _notify();
   }
@@ -625,6 +646,7 @@ class JamController extends ChangeNotifier {
     remoteDeviceName = null;
     remotePosition = null;
     remoteQueue = const [];
+    _remoteQueueChosen = 0;
   }
 
   Future<void> _leavePersonalSync() async {
@@ -658,8 +680,10 @@ class JamController extends ChangeNotifier {
     // Reprend aussi la file de l'autre appareil : sans elle, la file ne
     // contenait plus que ce titre (retour utilisateur, 2026-12-11).
     final upcoming = remoteQueue;
+    final chosen = _remoteQueueChosen;
     await _playback.playTrack(track,
         trackList: upcoming.isEmpty ? null : [track, ...upcoming]);
+    if (upcoming.isNotEmpty) _playback.replaceQueue(upcoming, chosen: chosen);
     if (resumePosition != null && resumePosition > Duration.zero) {
       _playback.seek(resumePosition);
     }
