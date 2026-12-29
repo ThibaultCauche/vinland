@@ -26,13 +26,20 @@ class PlayQueue {
   /// l'utilisateur (voir QueueScreen), completee par "Ajouter a la file
   /// d'attente". Ne contient JAMAIS le titre en cours.
   ///
-  /// Liste exposee telle quelle et modifiee sur place pour les petites
-  /// operations (ajout, retrait, reordonnancement), remplacee pour les
-  /// grosses (nouveau contexte, remelange) : c'etait deja le cas quand elle
-  /// vivait dans AppState, et les Selector de QueueScreen/DesktopQueuePanel
-  /// comparent cette liste par identite -- garder exactement ce comportement
-  /// tant que ces ecrans ne sont pas migres.
+  /// Toujours remplacee, jamais modifiee sur place : les Selector de
+  /// QueueScreen/DesktopQueuePanel comparent cette liste par identite (un
+  /// titre retire restait affiche jusqu'au prochain changement de titre).
   List<Track> upcoming = [];
+
+  /// Les [chosenCount] premiers titres de [upcoming] ont ete choisis par
+  /// l'utilisateur (« Ajouter a la file d'attente », « Lire ensuite »,
+  /// glisser). Le reste est la suite automatique de l'album ou de la
+  /// playlist. Les titres choisis passent donc toujours avant, et restent
+  /// quand on lance autre chose.
+  int get chosenCount => _chosenCount;
+  int _chosenCount = 0;
+
+  List<Track> get _chosen => upcoming.sublist(0, _chosenCount);
 
   // Ordre d'origine de la collection lancee : sert a regenerer `upcoming`
   // quand on (re)active le mode aleatoire ou quand la file est epuisee (on
@@ -51,8 +58,9 @@ class PlayQueue {
   }
 
   /// Nouveau contexte : tout ce qui suit `track` dans `trackList` devient la
-  /// file (melangee une fois si `shuffled`), et `trackList` devient l'ordre
-  /// d'origine. L'historique repart de zero.
+  /// suite automatique (melangee une fois si `shuffled`), et `trackList`
+  /// devient l'ordre d'origine. Les titres choisis restent devant.
+  /// L'historique repart de zero.
   void start(Track track, List<Track>? trackList, {required bool shuffled}) {
     _history.clear();
     _sourceOrder = trackList ?? [track];
@@ -60,13 +68,13 @@ class PlayQueue {
     // En aleatoire, toute la liste sauf le titre tape (comme reshuffle) : se
     // limiter a ce qui le suit laissait la file vide en tapant le dernier
     // titre d'une liste, et ne melangeait jamais ceux d'avant.
-    if (shuffled) {
-      upcoming = _sourceOrder.where((t) => t.id != track.id).toList()
-        ..shuffle(_random);
-      return;
-    }
-    upcoming =
-        startIndex == -1 ? <Track>[] : _sourceOrder.sublist(startIndex + 1);
+    final following = shuffled
+        ? (_sourceOrder.where((t) => t.id != track.id).toList()
+          ..shuffle(_random))
+        : startIndex == -1
+            ? const <Track>[]
+            : _sourceOrder.sublist(startIndex + 1);
+    upcoming = [..._chosen, ...following];
   }
 
   /// Titre suivant (retire de la file), `current` passant dans
@@ -87,54 +95,89 @@ class PlayQueue {
     }
     if (upcoming.isEmpty) return null;
     if (current != null) _pushHistory(current);
-    return upcoming.removeAt(0);
+    final next = upcoming.first;
+    removeAt(0);
+    return next;
   }
 
-  /// Saute directement au titre en position `index` : tout ce qui le
-  /// precedait est abandonne (jamais joue, donc pas ajoute a l'historique).
+  /// Saute directement au titre en position `index` : ce qui le precedait
+  /// est abandonne (jamais joue, donc pas ajoute a l'historique). Sauter
+  /// dans la suite automatique garde les titres choisis : ils passeront
+  /// juste apres.
   Track? skipTo(int index, Track? current) {
     if (index < 0 || index >= upcoming.length) return null;
     if (current != null) _pushHistory(current);
-    upcoming.removeRange(0, index);
-    return upcoming.removeAt(0);
+    final target = upcoming[index];
+    if (index < _chosenCount) {
+      _chosenCount -= index + 1;
+      upcoming = upcoming.sublist(index + 1);
+    } else {
+      upcoming = [..._chosen, ...upcoming.skip(index + 1)];
+    }
+    return target;
   }
 
   /// Revient au dernier titre de l'historique, `current` repassant en tete
   /// de file. Null si l'historique est vide.
   Track? back(Track? current) {
     if (_history.isEmpty) return null;
-    if (current != null) upcoming.insert(0, current);
+    if (current != null) {
+      upcoming = [current, ...upcoming];
+      // Doit rester le tout prochain titre, donc devant les titres choisis.
+      if (_chosenCount > 0) _chosenCount++;
+    }
     return _history.removeLast();
   }
 
-  /// "Ajouter a la file d'attente" : a la fin.
-  void add(Track track) => upcoming.add(track);
+  /// "Ajouter a la file d'attente" : apres les titres deja choisis, avant
+  /// la suite automatique.
+  void add(Track track) => _insertChosen(_chosenCount, track);
 
   /// "Lire ensuite" : en tete, donc juste apres le titre en cours. Pour
   /// plusieurs titres d'un coup (ex: un album entier), appeler dans l'ordre
   /// inverse voulu.
-  void insertNext(Track track) => upcoming.insert(0, track);
+  void insertNext(Track track) => _insertChosen(0, track);
+
+  void _insertChosen(int index, Track track) {
+    upcoming = [...upcoming]..insert(index, track);
+    _chosenCount++;
+  }
 
   void removeAt(int index) {
     if (index < 0 || index >= upcoming.length) return;
-    upcoming.removeAt(index);
+    if (index < _chosenCount) _chosenCount--;
+    upcoming = [...upcoming]..removeAt(index);
+  }
+
+  /// Retire tous les titres choisis, la suite automatique reste.
+  void clearChosen() {
+    upcoming = upcoming.sublist(_chosenCount);
+    _chosenCount = 0;
   }
 
   /// [newIndex] est la position finale du titre (convention de
-  /// ReorderableListView.onReorderItem, utilisee par QueueScreen et
-  /// DesktopQueuePanel depuis le passage a Flutter 3.47) : pas de
-  /// "newIndex -= 1" a faire ici, sinon un titre glisse vers le bas
-  /// atterrit une place trop haut.
-  void reorder(int oldIndex, int newIndex) {
+  /// ReorderableListView.onReorderItem, utilisee par QueueReorderableList
+  /// depuis le passage a Flutter 3.47) : pas de "newIndex -= 1" a faire ici,
+  /// sinon un titre glisse vers le bas atterrit une place trop haut.
+  ///
+  /// [chosen] : dans quelle partie le titre est depose. Indispensable a la
+  /// limite entre les deux, ou la position seule ne suffit pas.
+  void reorder(int oldIndex, int newIndex, {bool? chosen}) {
     if (oldIndex < 0 || oldIndex >= upcoming.length) return;
-    final item = upcoming.removeAt(oldIndex);
-    upcoming.insert(newIndex.clamp(0, upcoming.length), item);
+    final item = upcoming[oldIndex];
+    final wasChosen = oldIndex < _chosenCount;
+    removeAt(oldIndex);
+    final target = newIndex.clamp(0, upcoming.length);
+    final becomesChosen = target < _chosenCount ||
+        (target == _chosenCount && (chosen ?? wasChosen));
+    upcoming = [...upcoming]..insert(target, item);
+    if (becomesChosen) _chosenCount++;
   }
 
   /// Regenere la partie "contexte" de la file (ce qui reste de l'ordre
   /// d'origine a jouer) -- melangee si `shuffled`, ordre d'origine sinon --
-  /// en preservant en tete, inchanges, les titres ajoutes a la main qui ne
-  /// font pas partie de ce contexte.
+  /// en preservant en tete, inchanges, les titres choisis, puis ceux qui ne
+  /// font pas partie de ce contexte (file recue d'un autre appareil).
   void reshuffle({required bool shuffled, Track? current}) {
     final playedIds = {
       ..._history.map((t) => t.id),
@@ -143,23 +186,30 @@ class PlayQueue {
     final contextRemainder =
         _sourceOrder.where((t) => !playedIds.contains(t.id)).toList();
     if (shuffled) contextRemainder.shuffle(_random);
-    final manuallyQueued =
-        upcoming.where((t) => !_sourceOrder.any((s) => s.id == t.id)).toList();
-    upcoming = [...manuallyQueued, ...contextRemainder];
+    final outsideContext = upcoming
+        .skip(_chosenCount)
+        .where((t) => !_sourceOrder.any((s) => s.id == t.id));
+    upcoming = [..._chosen, ...outsideContext, ...contextRemainder];
   }
 
   /// Remplace la file telle quelle (file de l'hote recue en Jam), sans
   /// toucher a l'ordre d'origine ni a l'historique.
-  void replaceUpcoming(List<Track> tracks) => upcoming = tracks;
+  void replaceUpcoming(List<Track> tracks, {int chosen = 0}) {
+    upcoming = tracks;
+    _chosenCount = chosen.clamp(0, tracks.length);
+  }
 
   /// Restaure une file sauvegardee (redemarrage de l'app).
-  void restore({required List<Track> upcoming, required List<Track> source}) {
-    this.upcoming = upcoming;
+  void restore(
+      {required List<Track> upcoming,
+      required List<Track> source,
+      int chosen = 0}) {
+    replaceUpcoming(upcoming, chosen: chosen);
     _sourceOrder = source;
   }
 
   void clear() {
-    upcoming = [];
+    replaceUpcoming([]);
     _sourceOrder = [];
     _history.clear();
   }

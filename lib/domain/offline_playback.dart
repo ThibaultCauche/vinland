@@ -33,6 +33,7 @@ class OfflineCollection {
   OfflineCollection._();
 
   static const liked = 'liked';
+  static const superLiked = 'superLiked';
   static String album(String id) => 'album:$id';
   static String playlist(String id) => 'playlist:$id';
 

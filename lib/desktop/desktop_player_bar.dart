@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../models/album.dart';
 import '../models/track.dart';
+import '../widgets/like_heart_button.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/player/cast_devices_section.dart';
 import '../widgets/player/jam_controls.dart';
@@ -268,14 +269,18 @@ class _NowPlayingInfo extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Selector<AppState, bool>(
-          selector: (_, state) => state.isCurrentTrackLiked,
-          builder: (context, isLiked, __) => GlassIconButton(
-            icon: isLiked ? Icons.favorite : Icons.favorite_border,
-            color: isLiked ? DesktopGlass.accent : Colors.white70,
+        Selector<AppState, (bool, bool)>(
+          selector: (_, state) =>
+              (state.isCurrentTrackLiked, state.isCurrentTrackSuperLiked),
+          builder: (context, data, __) => LikeHeartButton(
+            liked: data.$1,
+            superLiked: data.$2,
+            likedColor: DesktopGlass.accent,
+            idleColor: Colors.white70,
             size: 18,
-            tooltip: isLiked ? 'Retirer' : 'Aimer',
-            onPressed: () => context.read<AppState>().toggleLike(track.id),
+            onTap: () => context.read<AppState>().toggleLike(track.id),
+            onLongPress: () =>
+                context.read<AppState>().toggleSuperLike(track.id),
           ),
         ),
       ],

@@ -197,6 +197,20 @@ class _Header extends StatelessWidget {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             activeThumbColor: _green,
+            secondary:
+                const Icon(Icons.volunteer_activism, color: Colors.white54),
+            title: const Text('Garder mes super-likes sur cet appareil',
+                style: TextStyle(color: Colors.white)),
+            subtitle: const Text(
+                'Appui long sur le cœur d\'un titre : il reste écoutable sans '
+                'réseau',
+                style: TextStyle(color: Colors.white54)),
+            value: state.isCollectionOffline(OfflineCollection.superLiked),
+            onChanged: state.setKeepSuperLikesOffline,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            activeThumbColor: _green,
             secondary: const Icon(Icons.favorite_border, color: Colors.white54),
             title: const Text('Télécharger automatiquement les likes',
                 style: TextStyle(color: Colors.white)),

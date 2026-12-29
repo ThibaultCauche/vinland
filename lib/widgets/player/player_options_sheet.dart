@@ -86,6 +86,16 @@ void showPlayerOptions(BuildContext context, Track track) {
               },
             ),
             SheetTile(
+              icon: Icons.volunteer_activism,
+              label: track.superLiked ? 'Retirer le super-like' : 'Super-liker',
+              iconColor:
+                  track.superLiked ? const Color(0xFF1DB954) : Colors.white,
+              onTap: () {
+                Navigator.pop(ctx);
+                state.toggleSuperLike(track.id);
+              },
+            ),
+            SheetTile(
               icon: Icons.radio,
               label: 'Lancer la radio',
               onTap: () {

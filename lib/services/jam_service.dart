@@ -39,6 +39,10 @@ class JamStateMessage {
   /// jamais lue tant qu'on suit un hote.
   final List<String>? queueIds;
 
+  /// Combien des premiers [queueIds] ont ete choisis a la main (voir
+  /// PlayQueue.chosenCount). 0 venant d'une app plus ancienne.
+  final int queueChosen;
+
   const JamStateMessage({
     required this.trackId,
     required this.positionMs,
@@ -46,6 +50,7 @@ class JamStateMessage {
     required this.ts,
     this.deviceName,
     this.queueIds,
+    this.queueChosen = 0,
   });
 
   factory JamStateMessage.fromJson(Map<String, dynamic> json) =>
@@ -56,6 +61,7 @@ class JamStateMessage {
         ts: json['ts'] as int,
         deviceName: json['deviceName'] as String?,
         queueIds: (json['queueIds'] as List?)?.cast<String>(),
+        queueChosen: json['queueChosen'] as int? ?? 0,
       );
 }
 
@@ -144,6 +150,7 @@ abstract class JamService {
     required bool isPlaying,
     String? deviceName,
     List<String>? queueIds,
+    int queueChosen = 0,
   });
 
   void sendCommand(String action,
@@ -367,6 +374,7 @@ class WebSocketJamService implements JamService {
     required bool isPlaying,
     String? deviceName,
     List<String>? queueIds,
+    int queueChosen = 0,
   }) {
     if (!_isHost || _channel == null) return;
     _channel!.sink.add(jsonEncode({
@@ -377,7 +385,10 @@ class WebSocketJamService implements JamService {
       'isPlaying': isPlaying,
       'ts': relayNowMs(),
       'deviceName': deviceName,
-      if (queueIds != null) 'queueIds': queueIds,
+      if (queueIds != null) ...{
+        'queueIds': queueIds,
+        'queueChosen': queueChosen,
+      },
     }));
   }
 

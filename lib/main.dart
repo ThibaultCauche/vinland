@@ -294,7 +294,10 @@ Future<void> main() async {
     final profileMirror = NavidromeProfileMirror(navidrome, labels: const {
       ArtistController.profileKey: 'Vinland: artistes suivis',
       PodcastController.profileKey: 'Vinland: podcasts',
+      MusicService.missingProfileKey: 'Vinland: titres manquants',
+      MusicService.superLikesProfileKey: 'Vinland: super-likes',
     });
+    music.profileMirror = profileMirror;
     // Artistes : abonnements, nouvelles sorties, discographie entiere.
     final artists = ArtistController(
       mirror: profileMirror,

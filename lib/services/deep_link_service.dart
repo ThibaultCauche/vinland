@@ -12,8 +12,10 @@ import '../models/album.dart';
 import '../models/playlist.dart';
 import '../widgets/user_avatar.dart';
 import '../controllers/party_controller.dart';
+import '../screens/invitation_screen.dart';
 import '../screens/party/party_home_screen.dart';
 import '../screens/party/party_join_screen.dart';
+import 'invitation_service.dart';
 import 'party/party_link.dart';
 
 const String _scheme = 'vinland';
@@ -292,6 +294,7 @@ class DeepLinkService {
   Future<void> _handle(Uri uri) async {
     if (uri.scheme != _scheme) return;
     if (uri.host == 'soiree') return _openPartyInvite(uri);
+    if (uri.host == 'invitation') return _openInvitation(uri);
     final id = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : null;
     if (id == null || id.isEmpty) return;
 
@@ -305,6 +308,30 @@ class DeepLinkService {
     // openSharedItem, navigation/shared_item_opener.dart).
     final ok = await openSharedItem(_state, type: uri.host, id: id);
     if (!ok) _notFound();
+  }
+
+  /// Lien d'invitation ouvert depuis la page web du NAS : creation du compte.
+  Future<void> _openInvitation(Uri uri) async {
+    final code = parseInvitationCode(uri.toString());
+    if (code == null) return;
+    // App lancee par le lien : attendre que le premier ecran soit la.
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (vinlandNavigatorKey.currentState == null || _state.isInitializing) {
+      if (DateTime.now().isAfter(deadline)) return;
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    if (_state.isLoggedIn) {
+      final ctx = vinlandNavigatorKey.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+        content: Text('Tu es déjà connecté à un compte. Déconnecte-toi dans '
+            'les paramètres pour utiliser ce lien.'),
+        backgroundColor: Color(0xFF2A2A2A),
+      ));
+      return;
+    }
+    await vinlandNavigatorKey.currentState
+        ?.push(InvitationScreen.route(code: code));
   }
 
   /// QR code d'une soiree scanne avec l'appareil photo du telephone (ou

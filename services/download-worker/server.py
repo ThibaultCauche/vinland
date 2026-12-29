@@ -32,7 +32,7 @@ routes /maintenance/* sont reservees aux comptes admin de Navidrome. L'ancienne
 cle partagee X-Api-Key reste acceptee pendant la transition
 (ACCEPT_LEGACY_API_KEY) pour les telechargements et imports seulement.
 
-Routes (toutes sauf /healthz authentifiees) :
+Routes (toutes authentifiees sauf /healthz et /invite/) :
   GET  /healthz                          -> 200 ok
   POST /downloads                         -> cree un job {"artist": str, "title": str, "album": str|null}
                                               reponse {"job_id": str, "status": "queued"}
@@ -58,6 +58,24 @@ Routes (toutes sauf /healthz authentifiees) :
                                               tags via MusicBrainz) sur TOUTE la bibliotheque,
                                               pas seulement les nouveaux telechargements ;
                                               reponse {"job_id": str, "status": "queued"}
+  POST /invitations                       -> (admin) cree une invitation a ouvrir un
+                                              compte {"server_url": str, "label": str} ;
+                                              voir invitations.py
+  GET  /invitations                       -> (admin) invitations en attente
+  DELETE /invitations/<id>                -> (admin) annule une invitation
+  GET  /invite/<code>                     -> page web de l'invitation (sans compte)
+  GET  /invite/<code>/info                -> la meme chose en JSON (sans compte)
+  POST /invite/<code>                     -> cree le compte {"username": str,
+                                              "password": str} (sans compte)
+  GET  /accounts                          -> (admin) comptes non admin
+  POST /password-resets                   -> (admin) lien /invite/<code> pour choisir un
+                                              nouveau mot de passe {"server_url": str,
+                                              "username": str}
+  POST /batches                           -> telecharge toute une liste en arriere-plan
+                                              {"tracks": [{"artist", "title", "album"}]} ;
+                                              voir batches.py
+  GET  /batches                           -> avancement de sa propre liste
+  DELETE /batches                         -> l'arrete
   GET  /maintenance/tag-scan/<job_id>     -> statut d'un scan de tags ({"status", "stage",
                                               "summary", "error"} -- meme forme que
                                               GET /downloads/<job_id>)
@@ -73,6 +91,8 @@ Variables d'environnement :
   PORT                        port d'ecoute (defaut: 8090)
   AUDIO_FORMAT                format de sortie spotDL (defaut: mp3)
   AUDIO_BITRATE                bitrate cible (defaut: 320k)
+  BATCH_MIN_FREE_GB           les telechargements en serie (batches.py) attendent
+                              s'il reste moins de place que ca (defaut: 10)
   MAX_CONCURRENT_DOWNLOADS    telechargements spotDL simultanes (defaut: 2)
   DOWNLOAD_TIMEOUT_SECONDS    delai max par telechargement spotDL (defaut: 300)
   LIDARR_URL / LIDARR_API_KEY / LIDARR_ROOT_FOLDER / LIDARR_QUALITY_PROFILE_ID /
@@ -117,8 +137,10 @@ from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import batches
 import beets_tagger
 import deletion
+import invitations
 import lidarr
 import loudness
 import navidrome_auth
@@ -648,7 +670,10 @@ def _run_job(
         / (_sanitize_path_component(title).replace("%", "%%") + ".%(ext)s")
     )
 
-    before = _snapshot_files(library_root)
+    # Seulement le dossier du titre : un autre telechargement tourne souvent
+    # en meme temps, et ses fichiers ne sont pas a nous (tags compris).
+    target_dir = library_root / safe_artist / safe_album
+    before = _snapshot_files(target_dir)
 
     with _download_semaphore:
         try:
@@ -666,7 +691,7 @@ def _run_job(
                 )
             return
 
-    after = _snapshot_files(library_root)
+    after = _snapshot_files(target_dir)
     new_files = sorted(str(p) for p in (after - before))
 
     # spotDL renvoie le code 0 meme quand il "skip" un morceau parce que le
@@ -677,7 +702,6 @@ def _run_job(
     # retombe sur ce qui existe deja dans le dossier cible.
     result_files = new_files
     if not result_files and result.returncode == 0:
-        target_dir = library_root / safe_artist / safe_album
         result_files = (
             sorted(
                 str(p)
@@ -702,6 +726,51 @@ def _run_job(
     if url:
         _write_tags(result_files, artist, title, album)
     _finish_job_success(job_id, result_files, source=tool)
+
+
+def _register_job(
+    artist: str, title: str, album: str | None, url: str | None, owner: str | None
+) -> str:
+    job_id = uuid.uuid4().hex
+    with _jobs_lock:
+        if owner is not None:
+            _job_owner[job_id] = owner
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "stage": "queued",
+            "artist": artist,
+            "title": title,
+            "album": album,
+            "url": url,
+            "created_at": time.time(),
+            "started_at": None,
+            "finished_at": None,
+            "files": [],
+            "source": None,
+            "error": None,
+        }
+        # Purge le plus ancien si on depasse la limite, pour ne pas
+        # grossir indefiniment (jobs seulement en memoire, perdus au
+        # redemarrage -- acceptable pour un usage a l'echelle familiale).
+        if len(_jobs) > JOB_HISTORY_LIMIT:
+            oldest = min(_jobs.values(), key=lambda j: j["created_at"])
+            if oldest["status"] in ("done", "failed"):
+                del _jobs[oldest["job_id"]]
+                _job_owner.pop(oldest["job_id"], None)
+    return job_id
+
+
+def _download_for_batch(artist: str, title: str, album: str | None) -> bool:
+    """Un titre d'une serie (voir batches.py), sauf s'il est deja arrive
+    entre-temps, par quelqu'un d'autre par exemple."""
+    if _resolve_song_id(artist, title):
+        return True
+    # Sans proprietaire : ne compte pas dans MAX_ACTIVE_JOBS_PER_USER.
+    job_id = _register_job(artist, title, album, None, None)
+    _run_job(job_id, artist, title, album)
+    with _jobs_lock:
+        return _jobs.get(job_id, {}).get("status") == "done"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -744,10 +813,32 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         path = self.path.split("?", 1)[0]
-        if path.startswith("/maintenance/"):
+        if path.startswith("/invite/"):
+            self._handle_invite_get(path.removeprefix("/invite/"))
+            return
+        if path.startswith("/maintenance/") or path in (
+            "/invitations",
+            "/accounts",
+        ):
             if not self._require_admin():
                 return
+        elif path == "/batches":
+            owner = self._batch_owner()
+            if owner is not None:
+                self._send_json(200, batches.status(owner))
+            return
         elif self._identify() is None:
+            return
+
+        if path == "/invitations":
+            self._send_json(200, {"invitations": invitations.list_pending()})
+            return
+
+        if path == "/accounts":
+            try:
+                self._send_json(200, {"accounts": invitations.list_accounts()})
+            except invitations.InvitationError as exc:
+                self._send_invitation_error(exc)
             return
 
         if path == "/downloads":
@@ -797,6 +888,133 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self._send_json(404, {"error": "not found"})
+
+    def _read_small_json(self, limit: int = MAX_BODY_BYTES) -> dict | None:
+        """Corps JSON (objet) d'une petite requete, ou None apres avoir
+        repondu 400."""
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0 or length > limit:
+            self._send_json(400, {"error": f"body must be 1..{limit} bytes"})
+            return None
+        try:
+            payload = json.loads(self.rfile.read(length))
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            self._send_json(400, {"error": "invalid JSON body"})
+            return None
+        return payload
+
+    def _send_invitation_error(self, exc: invitations.InvitationError) -> None:
+        self._send_json(exc.status, {"error": str(exc), "code": exc.code})
+
+    def _handle_invite_get(self, rest: str) -> None:
+        code, _, suffix = rest.partition("/")
+        if suffix == "info":
+            try:
+                self._send_json(200, invitations.describe(code))
+            except invitations.InvitationError as exc:
+                self._send_invitation_error(exc)
+            return
+        if suffix:
+            self._send_json(404, {"error": "not found"})
+            return
+        status, page = invitations.page(code)
+        body = page.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        # Le code est dans l'adresse : ne pas le donner au site suivant.
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'"
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle_invite_accept(self, code: str) -> None:
+        payload = self._read_small_json()
+        if payload is None:
+            return
+        username = payload.get("username")
+        password = payload.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            self._send_json(400, {"error": "'username' and 'password' are required"})
+            return
+        try:
+            self._send_json(201, invitations.accept(code, username, password))
+        except invitations.InvitationError as exc:
+            self._send_invitation_error(exc)
+
+    def _batch_owner(self) -> str | None:
+        """Compte Navidrome de l'appelant, ou None apres avoir repondu : une
+        serie appartient a quelqu'un, l'ancienne cle partagee ne suffit pas."""
+        identity = self._identify()
+        if identity is None:
+            return None
+        if not identity.username:
+            self._send_json(403, {"error": "compte Navidrome requis"})
+            return None
+        # Navidrome ignore la casse : « Lea » et « lea » sont le meme compte.
+        return identity.username.lower()
+
+    def _handle_create_batch(self) -> None:
+        owner = self._batch_owner()
+        if owner is None:
+            return
+        payload = self._read_small_json(batches.MAX_BODY_BYTES)
+        if payload is None:
+            return
+        try:
+            tracks = batches.clean(payload.get("tracks"))
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        self._send_json(202, batches.add(owner, tracks))
+
+    def _handle_create_invitation(self) -> None:
+        identity = self._identify()
+        if identity is None:
+            return
+        if not identity.is_admin:
+            self._send_json(403, {"error": "reserve aux administrateurs Navidrome"})
+            return
+        payload = self._read_small_json()
+        if payload is None:
+            return
+        try:
+            server_url = str(payload.get("server_url") or "")
+            if self.path == "/password-resets":
+                created = invitations.create_password_reset(
+                    identity.username, server_url, str(payload.get("username") or "")
+                )
+            else:
+                created = invitations.create(
+                    identity.username, server_url, str(payload.get("label") or "")
+                )
+        except invitations.InvitationError as exc:
+            self._send_invitation_error(exc)
+            return
+        self._send_json(201, created)
+
+    def do_DELETE(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/batches":
+            owner = self._batch_owner()
+            if owner is not None:
+                batches.cancel(owner)
+                self._send_json(200, {"ok": True})
+            return
+        if not path.startswith("/invitations/"):
+            self._send_json(404, {"error": "not found"})
+            return
+        if not self._require_admin():
+            return
+        if invitations.revoke(path.removeprefix("/invitations/")):
+            self._send_json(200, {"ok": True})
+        else:
+            self._send_json(404, {"error": "unknown invitation"})
 
     def _handle_deletion_candidates(self) -> None:
         if not deletion._navidrome_creds_configured():
@@ -996,6 +1214,18 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_import_upload()
             return
 
+        if self.path.startswith("/invite/"):
+            self._handle_invite_accept(self.path.removeprefix("/invite/"))
+            return
+
+        if self.path == "/batches":
+            self._handle_create_batch()
+            return
+
+        if self.path in ("/invitations", "/password-resets"):
+            self._handle_create_invitation()
+            return
+
         if self.path != "/downloads":
             self._send_json(404, {"error": "not found"})
             return
@@ -1035,40 +1265,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-        job_id = uuid.uuid4().hex
-        with _jobs_lock:
-            _job_owner[job_id] = owner
-            _jobs[job_id] = {
-                "job_id": job_id,
-                "status": "queued",
-                "stage": "queued",
-                "artist": artist,
-                "title": title,
-                "album": album,
-                "url": url,
-                "created_at": time.time(),
-                "started_at": None,
-                "finished_at": None,
-                "files": [],
-                "source": None,
-                "error": None,
-            }
-            # Purge le plus ancien si on depasse la limite, pour ne pas
-            # grossir indefiniment (jobs seulement en memoire, perdus au
-            # redemarrage -- acceptable pour un usage a l'echelle familiale).
-            if len(_jobs) > JOB_HISTORY_LIMIT:
-                oldest = min(_jobs.values(), key=lambda j: j["created_at"])
-                if oldest["status"] in ("done", "failed"):
-                    del _jobs[oldest["job_id"]]
-                    _job_owner.pop(oldest["job_id"], None)
-
+        job_id = _register_job(artist, title, album, url, owner)
         threading.Thread(
             target=_run_job, args=(job_id, artist, title, album, url), daemon=True
         ).start()
         self._send_json(202, {"job_id": job_id, "status": "queued"})
 
     def log_message(self, format, *args):
-        sys.stderr.write(f"{self.address_string()} - {format % args}\n")
+        # Un code d'invitation encore valable ne doit pas trainer dans les logs.
+        line = re.sub(r"/invite/[^/\s]+", "/invite/***", format % args)
+        sys.stderr.write(f"{self.address_string()} - {line}\n")
 
 
 def main():
@@ -1111,6 +1317,10 @@ def main():
             "Utilise GET /maintenance/deletion-candidates pour previsualiser "
             "la regle sans rien supprimer."
         )
+
+    threading.Thread(
+        target=batches.run_forever, args=(_download_for_batch,), daemon=True
+    ).start()
 
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"Vinland download worker listening on :{port}, library at {_music_dir()}")

@@ -233,6 +233,7 @@ class FakeJamService implements JamService {
     required bool isPlaying,
     String? deviceName,
     List<String>? queueIds,
+    int queueChosen = 0,
   }) {
     if (!_isHost || !_active) return;
     relay._state(
@@ -244,6 +245,7 @@ class FakeJamService implements JamService {
         ts: relayNowMs(),
         deviceName: deviceName,
         queueIds: queueIds,
+        queueChosen: queueChosen,
       ),
     );
   }

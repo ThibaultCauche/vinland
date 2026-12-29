@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/cleartext_policy.dart';
 import '../providers/app_state.dart';
+import 'invitation_screen.dart';
 import 'party/party_join_screen.dart';
 
 /// Ecran de connexion : se connecter a Vinland EST se connecter a Navidrome.
-/// Il n'y a plus de compte Vinland separe -- pour ajouter quelqu'un, on lui
-/// cree un compte Navidrome (l'admin du NAS le fait depuis l'interface
-/// d'admin Navidrome), puis cette personne rentre l'URL du serveur et ses
-/// identifiants ici.
+/// Il n'y a plus de compte Vinland separe. Une personne invitee cree le sien
+/// depuis son lien d'invitation (voir InvitationScreen).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -116,9 +115,23 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      Navigator.of(context).push(InvitationScreen.route()),
+                  icon: const Icon(Icons.person_add, size: 18),
+                  label: const Text("J'ai reçu un lien"),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 const Text(
-                  "Pas encore de compte ? Demande à l'administrateur du "
-                  "serveur de t'en créer un depuis Navidrome.",
+                  "Pas encore de compte, ou mot de passe oublié ? Demande un lien à la "
+                  'personne qui gère le serveur.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white38, fontSize: 12),
                 ),

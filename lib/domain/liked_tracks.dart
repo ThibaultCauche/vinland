@@ -1,15 +1,16 @@
 import '../models/track.dart';
+import 'missing_tracks.dart';
 
 /// `liked` plus un titre "fantome" par entree de `missing` (titre importe
 /// via CSV mais introuvable sur le NAS), intercale au bon endroit grace a la
 /// meme date synthetique que celle posee sur les titres retrouves au moment
-/// de l'import (voir StreamingMatchScreen._likeMatched) -- l'ordre affiche
+/// de l'import (voir AppState.importLibrary) -- l'ordre affiche
 /// correspond ainsi a l'ordre du fichier importe, pistes manquantes
 /// comprises. Pour l'affichage seulement : ces titres fantomes n'ont pas de
 /// fichier reel et doivent etre exclus de toute file de lecture.
 List<Track> likedWithMissing(
     List<Track> liked, List<Map<String, dynamic>> missing) {
-  final placeholders = missing.map((m) {
+  final placeholders = missing.where(isMissingLiked).map((m) {
     return Track(
       id: 'missing:${m['title']}:${m['artist']}:${m['album']}',
       title: (m['title'] ?? '').toString(),

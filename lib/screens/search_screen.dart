@@ -7,6 +7,7 @@ import '../features/shared/download_waiters.dart';
 import '../providers/app_state.dart';
 import '../models/search_history_item.dart';
 import '../services/discovery_service.dart';
+import '../widgets/swipe_to_queue.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/download_button.dart';
 import '../screens/artist_screen.dart';
@@ -289,7 +290,7 @@ class _SearchScreenState extends State<SearchScreen>
         final discovered = t.discovered;
         final localTrack = t.local;
         final isAvailable = localTrack != null;
-        return ListTile(
+        final row = ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           leading: Container(
             width: 48,
@@ -360,6 +361,7 @@ class _SearchScreenState extends State<SearchScreen>
                   unawaited(state.playTrack(localTrack));
                 },
         );
+        return isAvailable ? SwipeToQueue(track: localTrack, child: row) : row;
       },
     );
   }

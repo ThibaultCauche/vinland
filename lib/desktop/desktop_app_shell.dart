@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../widgets/podcasts/podcast_views.dart';
 import 'package:provider/provider.dart';
+import '../domain/missing_tracks.dart';
 import '../domain/smart_playlists.dart';
 import '../providers/app_state.dart';
 import '../models/album.dart';
@@ -142,7 +143,8 @@ class _DesktopAppShellState extends State<DesktopAppShell> {
       title: playlist.name,
       subtitle: trackCountLabel,
       coverPath: coverPath,
-      tracks: tracks,
+      // Titres d'un import encore absents du NAS : grises, a leur place.
+      tracks: playlistWithMissing(playlist, tracks, state.missingTracks),
       onOpenAlbum: _openAlbum,
       onOpenArtist: _openArtist,
       onRecordRecent: () => state.recordRecentPlay(RecentPlay(
@@ -291,6 +293,7 @@ class _DesktopAppShellState extends State<DesktopAppShell> {
       key: const ValueKey('liked-songs'),
       title: 'Titres likes',
       subtitle: 'Vos titres favoris',
+      superLikesFilter: true,
       coverPath: tracks.isNotEmpty ? tracks.first.coverPath : null,
       tracks: tracks,
       onOpenAlbum: _openAlbum,

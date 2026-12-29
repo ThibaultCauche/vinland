@@ -6,6 +6,7 @@ import '../services/music_service.dart';
 import 'cover_image.dart';
 import 'like_heart_button.dart';
 import 'offline_badge.dart';
+import 'swipe_to_queue.dart';
 
 class TrackTile extends StatelessWidget {
   final Track track;
@@ -137,6 +138,9 @@ class TrackTile extends StatelessWidget {
       ),
       onTap: onTap,
     );
-    return offline.available ? tile : Opacity(opacity: 0.4, child: tile);
+    return SwipeToQueue(
+      track: track,
+      child: offline.available ? tile : Opacity(opacity: 0.4, child: tile),
+    );
   }
 }

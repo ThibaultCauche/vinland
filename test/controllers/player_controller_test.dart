@@ -333,13 +333,14 @@ void main() {
       await player.playTrack(a, trackList: [a, b]);
       player.addToQueue(c);
       player.playNext(d);
-      player.removeFromQueue(1); // retire b
+      player.removeFromQueue(2); // d c | b : retire b
       player.removeFromQueue(7); // ignore
       player.reorderQueue(0, 1); // d apres c
       expect(player.queue.map((t) => t.id), ['c', 'd']);
       await pumpEventQueue();
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getStringList('vinland_last_queue_ids'), ['c', 'd']);
+      expect(prefs.getInt('vinland_last_queue_chosen'), 2);
     });
 
     test('file de l\'hote Jam : remplace la notre', () async {

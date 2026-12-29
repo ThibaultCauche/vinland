@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart';
 import '../data/subsonic/subsonic_client.dart';
 import '../data/subsonic/subsonic_exception.dart';
@@ -22,6 +23,9 @@ import 'service_auth.dart';
 /// Bluetooth headless) puis injectee : dans AppState, MusicService et
 /// WebSocketJamService, et fournie aux widgets par `provider`. Les tests
 /// construisent la leur avec [NavidromeService.withClient].
+/// Resultat de NavidromeService.changePassword.
+enum PasswordChange { done, wrongCurrent, refused, unreachable }
+
 class NavidromeService {
   /// Instance de l'app : branche aussi SubsonicRefs sur ses URL.
   NavidromeService() : this.withClient(SubsonicClient(), registerRefs: true);
@@ -168,6 +172,56 @@ class NavidromeService {
     return await _authenticate();
   }
 
+  /// Change le mot de passe du compte connecte. L'API Subsonic ne le permet
+  /// pas sans etre admin : on passe par celle de l'interface web de
+  /// Navidrome, avec le mot de passe actuel.
+  Future<PasswordChange> changePassword(String current, String password,
+      {http.Client? client}) async {
+    final baseUrl = _baseUrl;
+    final username = _username;
+    if (baseUrl == null || username == null) return PasswordChange.unreachable;
+    final web = client ?? http.Client();
+    try {
+      Future<http.Response> send(String method, String path,
+          {String? token, Map<String, dynamic>? body}) async {
+        final request = http.Request(method, Uri.parse('$baseUrl$path'))
+          ..headers['Content-Type'] = 'application/json';
+        if (token != null) {
+          request.headers['X-ND-Authorization'] = 'Bearer $token';
+        }
+        if (body != null) request.body = jsonEncode(body);
+        return http.Response.fromStream(
+            await web.send(request).timeout(const Duration(seconds: 15)));
+      }
+
+      final login = await send('POST', '/auth/login',
+          body: {'username': username, 'password': current});
+      if (login.statusCode == 401) return PasswordChange.wrongCurrent;
+      if (login.statusCode != 200) return PasswordChange.refused;
+      final session = jsonDecode(utf8.decode(login.bodyBytes)) as Map;
+      final token = '${session['token']}';
+      final path = '/api/user/${session['id']}';
+      final profile = await send('GET', path, token: token);
+      if (profile.statusCode != 200) return PasswordChange.refused;
+      final changed = await send('PUT', path, token: token, body: {
+        // Navidrome remplace toute la fiche : renvoyer aussi le reste.
+        ...jsonDecode(utf8.decode(profile.bodyBytes)) as Map<String, dynamic>,
+        'currentPassword': current,
+        'password': password,
+      });
+      if (changed.statusCode != 200) return PasswordChange.refused;
+    } catch (e) {
+      debugPrint('changePassword: ${e.runtimeType}');
+      return PasswordChange.unreachable;
+    } finally {
+      if (client == null) web.close();
+    }
+    _password = password;
+    _newSession();
+    await SecureStorage.saveCredentials(baseUrl, username, password);
+    return PasswordChange.done;
+  }
+
   Future<void> clearCredentials() async {
     await SecureStorage.clear();
     _baseUrl = null;
@@ -191,6 +245,21 @@ class NavidromeService {
     await SecureStorage.saveApiKey(_apiKey);
     _syncClient();
     return await _authenticate();
+  }
+
+  /// Vrai si le compte connecte administre le serveur (peut inviter). Faux
+  /// aussi quand le serveur ne repond pas.
+  Future<bool> fetchIsAdmin() async {
+    if (!isConnected) return false;
+    try {
+      final data = await _client
+          .get('getUser.view', params: {'username': _username ?? ''});
+      final user = data['user'];
+      return user is Map && user['adminRole'] == true;
+    } on SubsonicException catch (e) {
+      debugPrint('fetchIsAdmin error: $e');
+      return false;
+    }
   }
 
   bool get usesApiKey => _apiKey != null;
@@ -503,6 +572,9 @@ class NavidromeService {
 
   Future<bool> starTrack(String trackId) =>
       _write('starTrack', () => _client.star(id: _cleanId(trackId)));
+
+  Future<bool> starTracks(List<String> trackIds) => _write(
+      'starTracks', () => _client.starAll(trackIds.map(_cleanId).toList()));
 
   Future<bool> unstarTrack(String trackId) =>
       _write('unstarTrack', () => _client.unstar(id: _cleanId(trackId)));
