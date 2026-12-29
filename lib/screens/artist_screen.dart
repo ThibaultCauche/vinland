@@ -1,3 +1,4 @@
+import '../widgets/swipe_to_queue.dart';
 import '../widgets/artist_follow_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -419,7 +420,7 @@ class _PopularTrackTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isAvailable = track.local != null;
 
-    return InkWell(
+    final row = InkWell(
       onTap: isAvailable ? onPlay : null,
       borderRadius: BorderRadius.circular(4),
       child: Padding(
@@ -543,6 +544,7 @@ class _PopularTrackTile extends StatelessWidget {
         ),
       ),
     );
+    return isAvailable ? SwipeToQueue(track: track.local!, child: row) : row;
   }
 }
 

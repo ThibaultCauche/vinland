@@ -6,6 +6,7 @@ import '../models/track.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_bar_safe_area.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/queue_list.dart';
 import '../services/music_service.dart';
 import '../widgets/bottom_bar_reserve.dart';
 
@@ -20,10 +21,11 @@ class QueueScreen extends StatelessWidget implements SingleInstanceOverlay {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<AppState, (Track?, List<Track>)>(
-      selector: (_, state) => (state.currentTrack, state.queue),
+    return Selector<AppState, (Track?, List<Track>, int)>(
+      selector: (_, state) =>
+          (state.currentTrack, state.queue, state.chosenQueueCount),
       builder: (context, data, child) {
-        final (currentTrack, queue) = data;
+        final (currentTrack, queue, chosenCount) = data;
         final state = context.read<AppState>();
 
         return Scaffold(
@@ -66,33 +68,25 @@ class QueueScreen extends StatelessWidget implements SingleInstanceOverlay {
                                   fontWeight: FontWeight.w600)),
                         ),
                         _CurrentTrackTile(track: currentTrack),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                          child: Text(
-                            'Ensuite'
-                            '${queue.isNotEmpty ? ' (${queue.length})' : ''}',
-                            style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600),
-                          ),
-                        ),
+                        const SizedBox(height: 12),
                         Expanded(
                           child: queue.isEmpty
                               ? const Center(
                                   child: Text('Aucun titre à venir',
                                       style: TextStyle(color: Colors.white38)),
                                 )
-                              : ReorderableListView.builder(
+                              : QueueReorderableList(
+                                  queue: queue,
+                                  chosenCount: chosenCount,
+                                  headerPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16),
                                   padding: EdgeInsets.only(
                                       bottom: bottomBarReserve(context)),
-                                  itemCount: queue.length,
-                                  onReorderItem: state.reorderQueue,
-                                  itemBuilder: (context, i) => _QueueTile(
-                                    key: ValueKey('queue-$i-${queue[i].id}'),
-                                    index: i,
-                                    track: queue[i],
-                                  ),
+                                  itemBuilder: (_, track, i, listIndex) =>
+                                      _QueueTile(
+                                          index: i,
+                                          listIndex: listIndex,
+                                          track: track),
                                 ),
                         ),
                       ],
@@ -155,8 +149,10 @@ class _CurrentTrackTile extends StatelessWidget {
 
 class _QueueTile extends StatelessWidget {
   final int index;
+  final int listIndex;
   final Track track;
-  const _QueueTile({super.key, required this.index, required this.track});
+  const _QueueTile(
+      {required this.index, required this.listIndex, required this.track});
 
   @override
   Widget build(BuildContext context) {
@@ -204,7 +200,7 @@ class _QueueTile extends StatelessWidget {
                   onPressed: () => state.removeFromQueue(index),
                 ),
                 ReorderableDragStartListener(
-                  index: index,
+                  index: listIndex,
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 4),
                     child: Icon(Icons.drag_handle, color: Colors.white38),

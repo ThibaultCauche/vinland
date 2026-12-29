@@ -147,6 +147,9 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
   @override
   List<Track> get queue => _queue.upcoming;
 
+  @override
+  int get chosenQueueCount => _queue.chosenCount;
+
   PlayerEngine get player => _output.player;
   bool get hasSource => _output.player.hasSource;
 
@@ -606,8 +609,13 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
 
   /// Reordonnancement par glisser-deposer (voir QueueScreen) : voir
   /// PlayQueue.reorder pour la convention de `newIndex`.
-  void reorderQueue(int oldIndex, int newIndex) {
-    _queue.reorder(oldIndex, newIndex);
+  void reorderQueue(int oldIndex, int newIndex, {bool? chosen}) {
+    _queue.reorder(oldIndex, newIndex, chosen: chosen);
+    _queueChanged();
+  }
+
+  void clearChosenQueue() {
+    _queue.clearChosen();
     _queueChanged();
   }
 
@@ -619,8 +627,8 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
 
   /// File de l'hote recue en Jam : remplace la notre telle quelle.
   @override
-  void replaceQueue(List<Track> tracks) {
-    _queue.replaceUpcoming(tracks);
+  void replaceQueue(List<Track> tracks, {int chosen = 0}) {
+    _queue.replaceUpcoming(tracks, chosen: chosen);
     _syncPreload();
     _notify();
   }
@@ -668,6 +676,7 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
   // memorises pour survivre a un redemarrage de l'app.
   static const _keyLastTrackId = 'vinland_last_track_id';
   static const _keyLastQueueIds = 'vinland_last_queue_ids';
+  static const _keyLastQueueChosen = 'vinland_last_queue_chosen';
   static const _keyLastSourceIds = 'vinland_last_source_ids';
   static const _keyLastQueueIndex = 'vinland_last_queue_index';
   static const _keyShuffleEnabled = 'vinland_shuffle_enabled';
@@ -693,7 +702,14 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
     final queueIds = prefs.getStringList(_keyLastQueueIds) ?? [];
     final sourceIds =
         prefs.getStringList(_keyLastSourceIds) ?? [lastTrackId, ...queueIds];
+    // Compte sur les titres encore presents : un titre choisi disparu du
+    // serveur ne doit pas faire passer un titre automatique pour choisi.
+    final chosen = queueIds
+        .take(prefs.getInt(_keyLastQueueChosen) ?? 0)
+        .where((id) => _tracks.findById(id) != null)
+        .length;
     _queue.restore(
+      chosen: chosen,
       upcoming: queueIds.map(_tracks.findById).whereType<Track>().toList(),
       source: sourceIds.map(_tracks.findById).whereType<Track>().toList(),
     );
@@ -709,6 +725,7 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
     await prefs.setString(_keyLastTrackId, currentTrack!.id);
     await prefs.setStringList(
         _keyLastQueueIds, _queue.upcoming.map((t) => t.id).toList());
+    await prefs.setInt(_keyLastQueueChosen, _queue.chosenCount);
     await prefs.setStringList(
         _keyLastSourceIds, _queue.sourceOrder.map((t) => t.id).toList());
   }
@@ -741,6 +758,7 @@ class PlayerController extends ChangeNotifier implements JamPlayback {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyLastTrackId);
     await prefs.remove(_keyLastQueueIds);
+    await prefs.remove(_keyLastQueueChosen);
     await prefs.remove(_keyLastSourceIds);
     await prefs.remove(_keyLastQueueIndex);
     await prefs.remove(_keyShuffleEnabled);

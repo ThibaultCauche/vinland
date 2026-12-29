@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../models/track.dart';
 import '../widgets/cover_image.dart';
+import '../widgets/queue_list.dart';
 import 'glass.dart';
 
 /// "File d'attente" desktop, façon panneau lateral Spotify : titre en cours
@@ -54,11 +55,11 @@ class _QueuePanelOverlay extends StatelessWidget {
               borderRadius: BorderRadius.circular(DesktopGlass.radiusLg),
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Selector<AppState, (Track?, List<Track>)>(
-                  selector: (_, state) => (state.currentTrack, state.queue),
+                child: Selector<AppState, (Track?, List<Track>, int)>(
+                  selector: (_, state) =>
+                      (state.currentTrack, state.queue, state.chosenQueueCount),
                   builder: (context, data, __) {
-                    final (currentTrack, queue) = data;
-                    final state = context.read<AppState>();
+                    final (currentTrack, queue, chosenCount) = data;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -89,14 +90,6 @@ class _QueuePanelOverlay extends StatelessWidget {
                           _QueueRow(track: currentTrack, isCurrent: true),
                           const SizedBox(height: 16),
                         ],
-                        Text(
-                          'Ensuite${queue.isNotEmpty ? ' (${queue.length})' : ''}',
-                          style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 6),
                         Flexible(
                           child: queue.isEmpty
                               ? const Padding(
@@ -104,16 +97,15 @@ class _QueuePanelOverlay extends StatelessWidget {
                                   child: Text('Aucun titre à venir',
                                       style: TextStyle(color: Colors.white38)),
                                 )
-                              : ReorderableListView.builder(
+                              : QueueReorderableList(
+                                  queue: queue,
+                                  chosenCount: chosenCount,
                                   shrinkWrap: true,
-                                  buildDefaultDragHandles: false,
-                                  itemCount: queue.length,
-                                  onReorderItem: state.reorderQueue,
-                                  itemBuilder: (context, i) => _QueueRow(
-                                    key: ValueKey('dq-$i-${queue[i].id}'),
-                                    track: queue[i],
-                                    index: i,
-                                  ),
+                                  itemBuilder: (_, track, i, listIndex) =>
+                                      _QueueRow(
+                                          track: track,
+                                          index: i,
+                                          listIndex: listIndex),
                                 ),
                         ),
                       ],
@@ -132,10 +124,14 @@ class _QueuePanelOverlay extends StatelessWidget {
 class _QueueRow extends StatelessWidget {
   final Track track;
   final int? index;
+  final int? listIndex;
   final bool isCurrent;
 
   const _QueueRow(
-      {super.key, required this.track, this.index, this.isCurrent = false});
+      {required this.track,
+      this.index,
+      this.listIndex,
+      this.isCurrent = false});
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +203,7 @@ class _QueueRow extends StatelessWidget {
                 onPressed: () => state.removeFromQueue(index!),
               ),
               ReorderableDragStartListener(
-                index: index!,
+                index: listIndex!,
                 child: const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 4),
                   child:

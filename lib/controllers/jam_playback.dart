@@ -16,6 +16,10 @@ abstract class JamPlayback {
   /// Titres a venir, diffuses aux participants par l'hote.
   List<Track> get queue;
 
+  /// Combien des premiers titres de [queue] ont ete choisis a la main (voir
+  /// PlayQueue.chosenCount).
+  int get chosenQueueCount;
+
   Future<void> playTrack(Track track, {List<Track>? trackList});
 
   /// Voir PlayerController.togglePlayPause pour le sens du booleen renvoye.
@@ -27,7 +31,7 @@ abstract class JamPlayback {
   void playNext(Track track);
 
   /// Remplace la file par celle de l'hote suivi.
-  void replaceQueue(List<Track> tracks);
+  void replaceQueue(List<Track> tracks, {int chosen = 0});
 
   /// Aligne lecture/pause sur l'hote suivi, sans compter comme une action
   /// manuelle (contrairement a togglePlayPause).

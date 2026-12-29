@@ -180,10 +180,13 @@ void main() {
   group('edition de la file', () {
     setUp(() => q.start(a, [a, b, c], shuffled: false));
 
-    test('add ajoute a la fin, insertNext en tete', () {
+    test('add se place apres les titres choisis et avant la suite automatique',
+        () {
       q.add(d);
-      q.insertNext(e);
-      expect(ids(q.upcoming), ['e', 'b', 'c', 'd']);
+      q.add(e);
+      q.insertNext(a);
+      expect(ids(q.upcoming), ['a', 'd', 'e', 'b', 'c']);
+      expect(q.chosenCount, 3);
     });
 
     test('insertNext en ordre inverse place un album dans l\'ordre', () {
@@ -203,7 +206,7 @@ void main() {
     test(
         'un titre glisse vers le bas atterrit a la place visee, pas une '
         'place au-dessus (convention onReorderItem)', () {
-      q.add(d); // b c d
+      q.replaceUpcoming([b, c, d]);
       q.reorder(0, 2); // b vers la fin : position finale
       expect(ids(q.upcoming), ['c', 'd', 'b']);
       q.reorder(0, 1); // c sous d
@@ -212,13 +215,86 @@ void main() {
       expect(ids(q.upcoming), ['b', 'd', 'c']);
     });
 
-    test('les petites modifications gardent la meme liste (Selector)', () {
-      final before = q.upcoming;
+    test(
+        'un titre retire disparait tout de suite de l\'ecran (la liste est '
+        'remplacee, les Selector comparent par identite)', () {
+      for (final change in [
+        () => q.add(d),
+        () => q.insertNext(e),
+        () => q.removeAt(0),
+        () => q.reorder(0, 1),
+      ]) {
+        final before = q.upcoming;
+        change();
+        expect(identical(q.upcoming, before), isFalse);
+      }
+    });
+  });
+
+  group('titres choisis et suite automatique', () {
+    setUp(() {
+      q.start(a, [a, b, c], shuffled: false);
       q.add(d);
-      q.insertNext(e);
-      q.removeAt(0);
-      q.reorder(0, 1);
-      expect(identical(q.upcoming, before), isTrue);
+      q.add(e); // d e | b c
+    });
+
+    test('lancer autre chose garde les titres choisis devant', () {
+      final x = fakeTrack('x'), y = fakeTrack('y');
+      q.start(x, [x, y], shuffled: false);
+      expect(ids(q.upcoming), ['d', 'e', 'y']);
+      expect(q.chosenCount, 2);
+    });
+
+    test('ils passent d\'abord, puis la suite reprend', () {
+      expect(q.advance(a, shuffled: false), d);
+      expect(q.chosenCount, 1);
+      expect(q.advance(d, shuffled: false), e);
+      expect(q.advance(e, shuffled: false), b);
+      expect(q.chosenCount, 0);
+    });
+
+    test('sauter dans la suite automatique garde les titres choisis', () {
+      expect(q.skipTo(3, a), c);
+      expect(ids(q.upcoming), ['d', 'e']);
+      expect(q.chosenCount, 2);
+    });
+
+    test('sauter dans les titres choisis abandonne ceux d\'avant', () {
+      expect(q.skipTo(1, a), e);
+      expect(ids(q.upcoming), ['b', 'c']);
+      expect(q.chosenCount, 0);
+    });
+
+    test('precedent puis suivant revient au meme titre', () {
+      final next = q.advance(a, shuffled: false); // d
+      expect(q.back(next), a);
+      expect(ids(q.upcoming), ['d', 'e', 'b', 'c']);
+      expect(q.advance(a, shuffled: false), d);
+      expect(q.chosenCount, 1);
+    });
+
+    test('glisser a la limite : la partie visee decide', () {
+      q.reorder(2, 2, chosen: true); // b rejoint les choisis
+      expect(ids(q.upcoming), ['d', 'e', 'b', 'c']);
+      expect(q.chosenCount, 3);
+      q.reorder(2, 2, chosen: false);
+      expect(q.chosenCount, 2);
+      q.reorder(0, 3); // d tout en bas
+      expect(ids(q.upcoming), ['e', 'b', 'c', 'd']);
+      expect(q.chosenCount, 1);
+    });
+
+    test('melanger ne touche pas aux titres choisis, meme de l\'album', () {
+      q.add(c); // d e c | b c
+      q.reshuffle(shuffled: true, current: a);
+      expect(ids(q.upcoming.take(3)), ['d', 'e', 'c']);
+      expect(q.chosenCount, 3);
+    });
+
+    test('vider ne retire que les titres choisis', () {
+      q.clearChosen();
+      expect(ids(q.upcoming), ['b', 'c']);
+      expect(q.chosenCount, 0);
     });
   });
 

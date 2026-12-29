@@ -188,6 +188,7 @@ class AppState extends ChangeNotifier
   Duration get position => _player.position;
   Duration get duration => _player.duration;
   List<Track> get queue => _player.queue;
+  int get chosenQueueCount => _player.chosenQueueCount;
   bool get isShuffled => _player.isShuffled;
   LoopMode get loopMode => _player.loopMode;
   bool get isRepeatEnabled => _player.isRepeatEnabled;
@@ -942,14 +943,15 @@ class AppState extends ChangeNotifier
   /// pas ajoute a l'historique).
   Future<void> playFromQueue(int index) => _player.playFromQueue(index);
 
-  /// "Ajouter a la file d'attente" (options d'un titre) : le place a la fin
-  /// de `queue`. Participant d'un Jam (pas hote) : `queue` locale n'est
+  /// "Ajouter a la file d'attente" (options d'un titre, glisser vers la
+  /// droite) : le place apres les titres deja choisis, avant la suite
+  /// automatique. Participant d'un Jam (pas hote) : `queue` locale n'est
   /// jamais lue tant qu'on suit un hote (voir playTrack/PlayerController), donc
   /// on relaie la demande a l'hote via le canal command (voir
   /// _applyJamCommand) plutot que de se contenter d'un ajout local inerte.
   void addToQueue(Track track) {
     _jamCtl.relayAddToQueue(track);
-    _player.addToQueue(track);
+    if (!_queuesElsewhere) _player.addToQueue(track);
   }
 
   /// "Lire ensuite" (options d'un titre) : le place en tete de `queue`, donc
@@ -960,16 +962,21 @@ class AppState extends ChangeNotifier
   /// participant de Jam.
   void playNext(Track track) {
     _jamCtl.relayPlayNext(track);
-    _player.playNext(track);
+    if (!_queuesElsewhere) _player.playNext(track);
   }
 
+  /// Un autre appareil du compte joue : la file est la sienne. Garder aussi
+  /// le titre ici le ferait repasser a la prochaine ecoute locale.
+  bool get _queuesElsewhere =>
+      isPersonalSyncParticipant && _jamCtl.remoteIsPlaying;
+
   void removeFromQueue(int index) => _player.removeFromQueue(index);
+  void clearChosenQueue() => _player.clearChosenQueue();
 
   /// Reordonnancement par glisser-deposer (voir QueueScreen) : `newIndex`
-  /// suit la convention de ReorderableListView.onReorder (index cible avant
-  /// le retrait de l'element deplace).
-  void reorderQueue(int oldIndex, int newIndex) =>
-      _player.reorderQueue(oldIndex, newIndex);
+  /// est la position finale (voir PlayQueue.reorder).
+  void reorderQueue(int oldIndex, int newIndex, {bool? chosen}) =>
+      _player.reorderQueue(oldIndex, newIndex, chosen: chosen);
 
   void seek(Duration pos) {
     if (_jamCtl.interceptSeek(pos)) return;
